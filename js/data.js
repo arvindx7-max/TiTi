@@ -4,7 +4,7 @@
 var SECTIONS = [
   ['veg', 'Vegetables', 'tomatoes'], ['fruit', 'Fruits', 'apples'], ['dairy', 'Dairy & eggs', 'milk'],
   ['meat', 'Meat & fish', 'chicken'], ['bakery', 'Bakery', 'bread'], ['pantry', 'Pantry & spices', 'rice'],
-  ['frozen', 'Frozen', 'ice-cream'], ['drinks', 'Drinks', 'orange-juice'], ['liquor', 'Liquor', 'red-wine'],
+  ['frozen', 'Frozen', 'ice-cream'], ['drinks', 'Drinks', 'orange-juice'], ['liquor', 'Liquor', 'red-wine'], ['baby', 'Baby', 'diapers'],
   ['household', 'Household', 'sponges'], ['other', 'Other', 'generic-basket']
 ];
 
@@ -12,7 +12,7 @@ var SECTIONS = [
 var TINTS = [
   ['#E6F0D8', '#C9DDB4', '#1D3A28', '#2F5A3C'], ['#FCE5DC', '#F2C6B4', '#3A2723', '#5A3A32'], ['#ECEFEA', '#D3D9D0', '#243231', '#3A4A47'],
   ['#FCE3D6', '#F1C2AB', '#3A2620', '#5A3B30'], ['#FCEBD3', '#F0D1A3', '#3A3020', '#5A4A2E'], ['#FBEECB', '#EDD796', '#383320', '#57502E'],
-  ['#E3EDF4', '#C3D5E3', '#1F2F3A', '#30485A'], ['#FDEBD5', '#F3CC9E', '#3A2E1E', '#5A462C'], ['#F8E3E4', '#ECC3C6', '#3A242A', '#5A3840'],
+  ['#E3EDF4', '#C3D5E3', '#1F2F3A', '#30485A'], ['#FDEBD5', '#F3CC9E', '#3A2E1E', '#5A462C'], ['#F8E3E4', '#ECC3C6', '#3A242A', '#5A3840'], ['#E2F1F0', '#BFDCDA', '#1D3433', '#2F5553'],
   ['#FAF1D9', '#EADCAE', '#33301F', '#504A30'], ['#EFE6F4', '#D9C8E4', '#2E2336', '#473559']
 ];
 
@@ -69,6 +69,12 @@ var ITEMS = [
   ['laundry-detergent', 'Laundry detergent', 'household', '', 'waschmittel'], ['toilet-paper', 'Toilet paper', 'household', '', 'klopapier'], ['sponges', 'Sponges', 'household', '', 'schwaemme'],
   ['foil', 'Aluminium foil', 'household', '', 'alufolie'], ['cling-film', 'Cling film', 'household', '', 'frischhaltefolie'], ['candles', 'Candles', 'household', '', 'kerzen'],
   ['batteries', 'Batteries', 'household', '', 'batterien'], ['bin-liners', 'Bin liners', 'household', '', 'muellbeutel'], ['toothpaste', 'Toothpaste', 'household', '', 'zahnpasta'],
+  ['baby-cereal', 'Baby cereal', 'baby', 'porridge', 'babybrei porridge'], ['baby-muesli', 'Baby muesli', 'baby', '', 'baby muesli'], ['formula', 'Baby formula', 'baby', '', 'babymilch milchpulver'],
+  ['baby-food-jar', 'Baby food jar', 'baby', '', 'babynahrung glas'], ['fruit-pouch', 'Fruit pouch', 'baby', '', 'quetschie fruchtmus'], ['baby-snacks', 'Baby snacks', 'baby', 'puffs', 'babysnack'],
+  ['rusks', 'Rusks', 'baby', '', 'zwieback babykeks biscuits'], ['diapers', 'Diapers', 'baby', '', 'windeln nappies'], ['wipes', 'Baby wipes', 'baby', '', 'feuchttuecher'],
+  ['baby-lotion', 'Baby lotion', 'baby', '', 'babycreme babylotion'], ['baby-shampoo', 'Baby shampoo', 'baby', '', 'babyshampoo'], ['nappy-cream', 'Nappy cream', 'baby', '', 'wundcreme popocreme'],
+  ['baby-bottle', 'Baby bottle', 'baby', '', 'babyflasche flasche'],
+  ['tissues', 'Facial tissues', 'household', '', 'taschentuecher tempo'], ['napkins', 'Napkins', 'household', '', 'servietten'],
   ['ready-meal', 'Ready meal', 'other', 'ready to eat', 'fertiggericht']
 ];
 
@@ -83,11 +89,16 @@ var PIC_IDS = ['tomatoes', 'onions', 'potatoes', 'coriander', 'cucumber', 'brocc
   'orange-juice', 'water', 'tea', 'coffee', 'soda', 'cola', 'sparkling-water', 'lemonade', 'tonic-water', 'generic-bottle',
   'beer', 'wine', 'whiskey', 'vodka', 'rum', 'red-wine', 'rose-wine', 'white-wine', 'sparkling-wine', 'gin',
   'kitchen-paper', 'plastic-bags', 'dish-soap', 'laundry-detergent', 'toilet-paper', 'sponges', 'foil', 'cling-film', 'candles', 'batteries', 'bin-liners', 'toothpaste',
+  'baby-cereal', 'baby-muesli', 'formula', 'baby-food-jar', 'fruit-pouch', 'baby-snacks', 'rusks', 'diapers', 'wipes', 'baby-lotion', 'baby-shampoo', 'nappy-cream', 'baby-bottle', 'tissues', 'napkins',
   'pizza', 'burger', 'egg-puff', 'taco', 'burrito', 'ready-meal', 'generic-jar', 'generic-box', 'generic-bag', 'generic-basket'];
 
 // Picture matching from a typed name (English and German words). Checked in order: specific phrases first.
 // Each entry: [picture id, words]
 var PIC_WORDS = [
+  ['baby-cereal', 'baby_cereal baby_porridge babybrei porridge'], ['baby-muesli', 'baby_muesli baby_museli'], ['formula', 'formula babymilch milchpulver'], ['baby-food-jar', 'baby_food babynahrung'],
+  ['fruit-pouch', 'pouch pouches quetschie fruchtmus'], ['baby-snacks', 'baby_snack baby_snacks baby_puffs babysnack'], ['rusks', 'rusk rusks zwieback baby_biscuits'], ['diapers', 'diaper diapers nappy nappies windel windeln pampers'],
+  ['wipes', 'wipe wipes baby_wipes feuchttuch feuchttuecher'], ['baby-lotion', 'baby_lotion baby_cream babycreme'], ['baby-shampoo', 'baby_shampoo shampoo'], ['nappy-cream', 'nappy_cream diaper_cream wundcreme'],
+  ['baby-bottle', 'baby_bottle babyflasche'], ['tissues', 'facial_tissue facial_tissues tissue_box taschentuch taschentuecher tempo'], ['napkins', 'napkin napkins serviette servietten'],
   ['sweet-potato', 'sweet_potato suesskartoffel süßkartoffel'], ['green-chilli', 'green_chilli chili chilly'], ['chilli-powder', 'chilli_powder chili_powder pepper_powder masala gewürz'],
   ['coconut-milk', 'coconut_milk kokosmilch'], ['plant-milk', 'oat_milk soy_milk almond_milk plant_milk hafermilch sojamilch'], ['pizza-base', 'pizza_base pizza_dough pizzateig'],
   ['pizza-sauce', 'pizza_sauce'], ['burger-buns', 'burger_bun bun brioche'], ['burger-sauce', 'burger_sauce mayo mayonnaise'], ['frozen-peas', 'frozen_peas'], ['frozen-veg', 'frozen_veg tiefkühlgemüse'],
@@ -119,8 +130,16 @@ var PIC_WORDS = [
   ['taco', 'taco'], ['burrito', 'burrito']
 ];
 // Words that name a whole section: used when a new section is typed, so it gets that section's picture.
-var SEC_WORDS = [['veg', 'vegetable veggie gemüse'], ['fruit', 'fruit obst'], ['dairy', 'dairy molkerei'], ['meat', 'meat fish fleisch'], ['bakery', 'bakery bäcker'],
-  ['pantry', 'pantry spice vorrat'], ['frozen', 'frozen tiefkühl'], ['drinks', 'drink beverage getränk'], ['liquor', 'liquor alcohol spirits'], ['household', 'household haushalt cleaning'], ['other', 'other misc']];
+var SEC_WORDS = [
+  ['tomatoes', 'vegetable vegetables veggie veggies veg gemuese greens salad'], ['apples', 'fruit fruits obst berries'], ['milk', 'dairy molkerei eggs cheese'], ['chicken', 'meat fish seafood fleisch poultry'],
+  ['bread', 'bakery baking baecker'], ['rice', 'pantry staples grains vorrat'], ['chilli-powder', 'spice spices gewuerze seasoning masala'], ['pasta-sauce', 'sauce sauces condiments dips'],
+  ['nachos', 'snack snacks chips crisps knabberzeug nibbles'], ['cake', 'sweet sweets dessert desserts candy treats suesses'], ['cereal', 'breakfast fruehstueck'], ['ice-cream', 'frozen tiefkuehl'],
+  ['orange-juice', 'drink drinks beverage beverages getraenke'], ['red-wine', 'liquor alcohol spirits'], ['diapers', 'baby babies infant toddler kids kid child children kind'],
+  ['sponges', 'household cleaning cleaner laundry haushalt'], ['toothpaste', 'bathroom hygiene toiletries personal care health pharmacy drogerie'], ['kitchen-paper', 'paper'], ['generic-bottle', 'bottle bottles'],
+  ['generic-basket', 'other misc sonstiges']
+];
+// Items and sections added to the built-in catalogue after v1: merged into saved data once (see mergeCatalogue in app.js).
+var V11 = { secs: ['baby'], items: ['baby-cereal', 'baby-muesli', 'formula', 'baby-food-jar', 'fruit-pouch', 'baby-snacks', 'rusks', 'diapers', 'wipes', 'baby-lotion', 'baby-shampoo', 'nappy-cream', 'baby-bottle', 'tissues', 'napkins'] };
 
 var MEALS = [
   { id: 'pizza', name: 'Pizza', pic: 'pizza', modeLabel: 'How to make the pizza base',
@@ -150,4 +169,4 @@ var UNIT_RULES = [
   [['rice', 'flour', 'sugar', 'oats', 'pasta', 'lentil', 'chickpea'], ['kg', 'pack']], [['salt', 'pepper', 'powder', 'yeast', 'sesame'], ['pack', 'g']],
   [['yogurt', 'cheese', 'mozzarella', 'butter', 'cream', 'paneer', 'parmesan'], ['pc', 'g']], [['egg'], ['pc', 'pack']]
 ];
-var SEC_UNITS = { veg: ['pc', 'kg'], fruit: ['pc', 'kg'], dairy: ['pc'], meat: ['kg', 'pack'], bakery: ['pc', 'pack'], pantry: ['pack', 'kg'], frozen: ['pack'], drinks: ['pc', 'pack'], liquor: ['pc', 'pack'], household: ['pack', 'pc'] };
+var SEC_UNITS = { veg: ['pc', 'kg'], fruit: ['pc', 'kg'], dairy: ['pc'], meat: ['kg', 'pack'], bakery: ['pc', 'pack'], pantry: ['pack', 'kg'], frozen: ['pack'], drinks: ['pc', 'pack'], liquor: ['pc', 'pack'], baby: ['pack', 'pc'], household: ['pack', 'pc'] };

@@ -1,6 +1,8 @@
 :root{--bg:#FBF6EC;--card:#FFFCF5;--text:#1E3527;--text2:#3C5244;--title:#22573A;--muted:#566A5D;--accent:#2E6B3F;--accentText:#2E6B3F;--onAccent:#FFFFFF;--soft:#E6F0D8;--border:#D9CDB0;--picBg:#F3EEDD;--danger:#B3261E;--roundBtn:#F1ECDD;--pill:#F3EEDD;--shadow:0 2px 8px rgba(60,50,20,.07);--weekCard:#F2F6E8;--weekPill:linear-gradient(90deg,#DCEBC6,#E8F1DA);--weekBorder:#D5E4C0;--ringFill:#F7FAF1;--ringTrack:#DCE8CC;--ring:#3F8A4A;--progress:#F1F6E7;--segment:#F3EEDD;--buy:#E9F2DB;--leaf:#7DB36A;--navBg:#FFFCF5;--scrim:rgba(20,30,20,.45)}
 @media (prefers-color-scheme:dark){:root{--bg:#0E2419;--card:#16301F;--text:#EEF5EC;--text2:#C9D8CB;--title:#F4F8F0;--muted:#A9BFAE;--accent:#9BE58F;--accentText:#A8EC9C;--onAccent:#0E2419;--soft:#1E3D2A;--border:#3A5C45;--picBg:#1E3D2A;--danger:#FF8A80;--roundBtn:#22402D;--pill:#1C3A27;--shadow:none;--weekCard:#1C3A27;--weekPill:#244A30;--weekBorder:#2C4A36;--ringFill:#16301F;--ringTrack:#2C4A36;--ring:#9BE58F;--progress:#1A3524;--segment:#0E2419;--buy:#16301F;--leaf:#2F6B45;--navBg:#0F2519;--scrim:rgba(0,0,0,.6)}}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button,.irow,.srow,.tile,.hday,nav{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input{-webkit-user-select:text;user-select:text}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif}
 button{font-family:inherit;cursor:pointer;color:inherit}button:disabled{cursor:default;opacity:.55}
 input,select{font-family:inherit;color:var(--text)}
@@ -136,3 +138,8 @@ nav button[aria-current=page] i{background:var(--accent)}
 @keyframes sp-dot{0%,100%{opacity:.25}50%{opacity:1}}
 @keyframes sp-out{to{opacity:0;visibility:hidden}}
 @media (prefers-reduced-motion:reduce){#splash .mark,#splash .word,#splash .tag{animation:none;opacity:1;transform:none}#splash .pic{animation:none;opacity:1;transform:translate(var(--x),var(--y))}#splash .dots{display:none}#splash{animation:sp-out .4s ease-in 1s forwards}}
+
+.ico{position:relative;display:flex}
+.navbadge{position:absolute;top:-7px;left:60%;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--accent);color:var(--onAccent);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1;border:2px solid var(--navBg);box-sizing:content-box}
+.pgrid.sugg{grid-template-columns:repeat(6,minmax(0,1fr));max-height:none}
+#psearch{height:44px}
