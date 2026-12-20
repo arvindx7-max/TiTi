@@ -23,7 +23,7 @@ for (const kind of kinds) {
         t.after(() => browser.close());
 
         await t.test('home shows sections, no clipping, no console errors', async () => {
-          assert.equal(await page.locator('.tile').count(), 11);
+          assert.equal(await page.locator('.tile').count(), 12);
           const over = await page.evaluate(() => [...document.querySelectorAll('.tile .nm, .tile .ct')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
           assert.deepEqual(over, []);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
@@ -102,7 +102,7 @@ for (const kind of kinds) {
           await page.fill('#sname', 'Test Section Beta');
           assert.equal(await page.locator('#bigpic img').count(), 1);
           await page.click('[data-act="savesheet"]');
-          assert.equal(await page.locator('.tile').count(), 12);
+          assert.equal(await page.locator('.tile').count(), 13);
           await page.locator('.tile', { hasText: 'Test Section Beta' }).click();
           await page.locator('.pagehead [data-act="add"]').click();
           await page.fill('#sname', 'Test Item Alpha');
@@ -125,9 +125,51 @@ for (const kind of kinds) {
           await page.locator('[data-act="back"]').click();
         });
 
+        await t.test('no double-tap zoom, Shop tab badge counts items still to buy', async () => {
+          assert.equal(await page.evaluate(() => getComputedStyle(document.body).touchAction), 'manipulation');
+          await page.locator('nav button', { hasText: 'Plan' }).click();
+          const base = async () => ((await page.locator('.navbadge').count()) ? parseInt(await page.locator('.navbadge').textContent(), 10) : 0);
+          const b0 = await base();
+          await page.locator('.tile', { hasText: 'Fruits' }).click();
+          await page.locator('[data-row="bananas"] .chk').click();
+          await page.locator('[data-row="apples"] .chk').click();
+          assert.equal(await base(), b0 + 2);
+          await page.locator('[data-act="back"]').click();
+          await page.locator('nav button', { hasText: 'Shop' }).click();
+          await page.locator('.srow', { hasText: 'Bananas' }).click();
+          assert.equal(await base(), b0 + 1);
+          await page.locator('.srow', { hasText: 'Bananas' }).click();
+          await page.locator('nav button', { hasText: 'Plan' }).click();
+          await page.locator('.tile', { hasText: 'Fruits' }).click();
+          await page.locator('[data-row="bananas"] .chk').click();
+          await page.locator('[data-row="apples"] .chk').click();
+          assert.equal(await base(), b0);
+          await page.locator('[data-act="back"]').click();
+        });
+
+        await t.test('new sections get word-matched picture suggestions', async () => {
+          const pics = async (name) => {
+            await page.locator('.search [data-act="add"]').click();
+            await page.fill('#sname', name);
+            const out = { sugg: await page.locator('#sugg button').evaluateAll((b) => b.map((x) => x.dataset.pic)), big: await page.locator('#bigpic img').getAttribute('src') };
+            await page.click('.sheet [data-act="closesheet"]');
+            return out;
+          };
+          assert.ok((await pics('Snacks')).sugg.includes('nachos'));
+          assert.match((await pics('Baby')).big, /diapers/);
+          assert.ok((await pics('Babby care')).sugg.includes('diapers'), 'typo still suggests');
+          assert.match((await pics('Cleaning')).big, /sponges/);
+          assert.match((await pics('Spices')).big, /chilli-powder/);
+          await page.locator('.search [data-act="add"]').click();
+          await page.fill('#psearch', 'wine');
+          assert.ok((await page.locator('#pgrid button').count()) >= 4);
+          assert.ok((await page.locator('#pgrid button').count()) < 20);
+          await page.click('.sheet [data-act="closesheet"]');
+        });
+
         await t.test('data survives reload', async () => {
           await page.reload();
-          assert.equal(await page.locator('.tile').count(), 12);
+          assert.equal(await page.locator('.tile').count(), 13);
         });
 
         assert.deepEqual(errors, []);
@@ -152,5 +194,32 @@ test('opening animation plays on a fresh launch, not on reload or resume', async
   assert.equal(await p2.locator('#splash').count(), 1);
   await p2.locator('#splash').click({ force: true });
   assert.equal(await p2.locator('#splash').count(), 0);
+  await browser.close();
+});
+
+test('saved v1 data gets the new Baby section merged in once; deleted items stay deleted', async () => {
+  const browser = await launch(kinds[0]);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => { try { sessionStorage.setItem('titi-splash', '1'); } catch (e) { /* ignore */ } });
+  await page.goto(server.url);
+  await page.evaluate(() => {
+    const S = JSON.parse(localStorage.getItem('titi-v1') || 'null') || window.__TITI.state();
+    const baby = new Set(V11.items);
+    S.secs = S.secs.filter((s) => s.id !== 'baby');
+    S.items = S.items.filter((c) => !baby.has(c.id) && c.id !== 'tomatoes');
+    delete S.known;
+    localStorage.setItem('titi-v1', JSON.stringify(S));
+  });
+  await page.reload();
+  assert.equal(await page.locator('.tile', { hasText: 'Baby' }).count(), 1);
+  await page.locator('.tile', { hasText: 'Baby' }).click();
+  assert.ok((await page.locator('.irow').count()) >= 13);
+  assert.equal(await page.locator('.irow .pic img').count(), await page.locator('.irow').count());
+  await page.locator('[data-act="back"]').click();
+  await page.locator('.tile', { hasText: 'Vegetables' }).click();
+  assert.equal(await page.locator('[data-row="tomatoes"]').count(), 0, 'deleted item is not re-added');
+  await page.reload();
+  assert.equal(await page.locator('.tile').count(), 12);
   await browser.close();
 });

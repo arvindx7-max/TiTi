@@ -1,7 +1,7 @@
 /* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
 'use strict';
 (function () {
-  var VERSION = 'v1';
+  var VERSION = 'v1.1';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -23,11 +23,80 @@
     }
     return '';
   }
-  function autoSecPic(name) { var m = matchSec(name); return m ? secPicOf(m) : ''; }
-  function matchSec(name) {
+  // Section words map straight to a picture id.
+  function autoSecPic(name) {
     var n = norm(name);
-    for (var i = 0; i < SEC_WORDS.length; i++) { var ws = SEC_WORDS[i][1].split(' '); for (var j = 0; j < ws.length; j++) if (n && hasWord(n, ws[j])) return SEC_WORDS[i][0]; }
+    if (!n) return '';
+    for (var i = 0; i < SEC_WORDS.length; i++) { var ws = SEC_WORDS[i][1].split(' '); for (var j = 0; j < ws.length; j++) if (hasWord(n, ws[j])) return SEC_WORDS[i][0]; }
     return '';
+  }
+  // Loose matching for suggestions: plural, prefix and one-letter typos.
+  function lev1(a, b) {
+    if (a === b) return true;
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    var i = 0, j = 0, e = 0;
+    while (i < la && j < lb) {
+      if (a.charAt(i) === b.charAt(j)) { i++; j++; continue; }
+      if (++e > 1) return false;
+      if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+    }
+    return e + (la - i) + (lb - j) <= 1;
+  }
+  function tokens(str) { return norm(str.replace(/_/g, ' ')).split(/[^a-z]+/).filter(function (w) { return w.length >= 3; }); }
+  function suggest(name, isSection) {
+    var ts = tokens(name || '');
+    if (!ts.length) return [];
+    var src = [], i;
+    PIC_WORDS.forEach(function (e) { src.push([e[0], tokens(e[1]), 1]); });
+    SEC_WORDS.forEach(function (e) { src.push([e[0], tokens(e[1]), isSection ? 1.1 : 0.7]); });
+    S.items.forEach(function (c) { src.push([picOfItemStored(c), tokens(c.name + ' ' + (c.alias || '')), 0.9]); });
+    PIC_IDS.forEach(function (id) { src.push([id, tokens(id.replace(/-/g, ' ')), 0.6]); });
+    var score = {}, order = [];
+    src.forEach(function (e) {
+      var best = 0;
+      ts.forEach(function (t) {
+        e[1].forEach(function (w) {
+          var v = 0;
+          if (w === t || w + 's' === t || t + 's' === w) v = 5;
+          else if (t.length >= 4 && w.length >= 4 && (w.indexOf(t) === 0 || t.indexOf(w) === 0)) v = 3;
+          else if (t.length >= 5 && w.length >= 4 && lev1(t, w)) v = 2;
+          if (v > best) best = v;
+        });
+      });
+      if (best) { var sc = best * e[2]; if (!(e[0] in score)) { score[e[0]] = 0; order.push(e[0]); } if (sc > score[e[0]]) score[e[0]] = sc; }
+    });
+    order.sort(function (x, y) { return score[y] - score[x]; });
+    var good = order.filter(function (p) { return p.indexOf('generic-') !== 0; });
+    return good.slice(0, 6);
+  }
+  function picOfItemStored(c) { return c.pic || autoPic(c.name) || 'generic-basket'; }
+  // The picture the sheet shows and saves: chosen, exact name match, loose suggestion, then the section's picture.
+  function sheetPic(sh) {
+    if (sh.pic) return sh.pic;
+    var isItem = sh.kind === 'item';
+    return autoPic(sh.name) || (!isItem && autoSecPic(sh.name)) || suggest(sh.name, !isItem)[0] || (isItem ? secPicOf(sh.sec) : '') || 'generic-basket';
+  }
+  function sheetHint(sh) {
+    if (sh.pic) return 'Chosen by you';
+    var isItem = sh.kind === 'item';
+    if (autoPic(sh.name) || (!isItem && autoSecPic(sh.name))) return 'Matched from the name';
+    if (suggest(sh.name, !isItem).length) return 'Suggested from the name';
+    return isItem ? 'From the section' : 'Default';
+  }
+  function suggHtml(sh) {
+    var sg = suggest(sh.name, sh.kind === 'section');
+    if (!sg.length) return '';
+    return '<div class="lbl"><span>Suggested pictures</span></div><div class="pgrid sugg">' + sg.map(function (p) { return '<button data-act="setpic" data-pic="' + p + '" aria-pressed="' + (sh.pic === p) + '" aria-label="Picture ' + p.replace(/-/g, ' ') + '">' + pic(p) + '</button>'; }).join('') + '</div>';
+  }
+  function gridHtml(sh) {
+    var q = tokens(sh.pq || ''), ids = PIC_IDS;
+    if (q.length) ids = PIC_IDS.filter(function (id) {
+      var hay = tokens(id.replace(/-/g, ' ')).concat(PIC_WORDS.filter(function (e) { return e[0] === id; }).reduce(function (a, e) { return a.concat(tokens(e[1])); }, []));
+      return q.every(function (t) { return hay.some(function (w) { return w.indexOf(t) === 0 || (t.length >= 5 && lev1(t, w)); }); });
+    });
+    if (!ids.length) return '<div class="empty" style="padding:14px">No picture matches that word.</div>';
+    return ids.map(function (p) { return '<button data-act="setpic" data-pic="' + p + '" aria-pressed="' + (sh.pic === p) + '" aria-label="Picture ' + p.replace(/-/g, ' ') + '">' + pic(p) + '</button>'; }).join('');
   }
   function secPicOf(id) { var s = secBy[id]; if (s && s.pic) return s.pic; for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i][0] === id) return SECTIONS[i][2]; return 'generic-basket'; }
   function picOfItem(c) { return c.pic || autoPic(c.name) || secPicOf(c.sec) || 'generic-basket'; }
@@ -64,10 +133,32 @@
       items: ITEMS.map(function (r) { return { id: r[0], name: r[1], sec: r[2], alt: r[3], alias: r[4], pic: r[0] }; }),
       sel: {}, picked: {}, history: [], mode: { pizza: 'ready', burger: 'ready' } };
   }
+  // New built-in sections and items (added in later versions) are merged into saved data once; deleted or edited ones are never touched.
+  function mergeCatalogue(s) {
+    var known = s.known;
+    if (!known) known = { s: SECTIONS.map(function (r) { return r[0]; }).filter(function (i) { return V11.secs.indexOf(i) === -1; }), i: ITEMS.map(function (r) { return r[0]; }).filter(function (i) { return V11.items.indexOf(i) === -1; }) };
+    var haveS = {}, haveI = {};
+    s.secs.forEach(function (x) { haveS[x.id] = 1; }); s.items.forEach(function (x) { haveI[x.id] = 1; });
+    SECTIONS.forEach(function (r) {
+      if (known.s.indexOf(r[0]) !== -1 || haveS[r[0]]) return;
+      var sec = { id: r[0], name: r[1], pic: r[2] }, at = -1;
+      s.secs.forEach(function (x, k) { if (at < 0 && x.id === 'household') at = k; });
+      if (at < 0) s.secs.push(sec); else s.secs.splice(at, 0, sec);
+      haveS[r[0]] = 1;
+    });
+    ITEMS.forEach(function (r) {
+      if (known.i.indexOf(r[0]) !== -1 || haveI[r[0]]) return;
+      var sec = haveS[r[2]] ? r[2] : (haveS.other ? 'other' : s.secs[0].id);
+      s.items.push({ id: r[0], name: r[1], sec: sec, alt: r[3], alias: r[4], pic: r[0] });
+      haveI[r[0]] = 1;
+    });
+    s.known = { s: SECTIONS.map(function (r) { return r[0]; }), i: ITEMS.map(function (r) { return r[0]; }) };
+  }
   function load() {
     var s = null;
     try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
     if (!s || !s.secs || !s.items) s = fresh();
+    mergeCatalogue(s);
     s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' };
     return s;
   }
@@ -219,12 +310,13 @@
   }
   function viewSheet() {
     var sh = U.sheet; if (!sh) return '';
-    var isItem = sh.kind === 'item', cur = sh.pic || (isItem ? (autoPic(sh.name) || secPicOf(sh.sec)) : (autoPic(sh.name) || autoSecPic(sh.name))) || 'generic-basket';
+    var isItem = sh.kind === 'item', cur = sheetPic(sh);
     var title = (sh.id ? 'Edit ' : 'New ') + (isItem ? 'item' : 'section');
-    var hint = sh.pic ? 'Chosen by you' : (autoPic(sh.name) || (!isItem && autoSecPic(sh.name)) ? 'Matched from the name' : (isItem ? 'From the section' : 'Default'));
+    var hint = sheetHint(sh);
     var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="' + title + '"><div class="top"><span class="serif tt">' + title + '</span><button data-act="closesheet">Cancel</button></div>';
     h += '<div class="prev"><span class="big" id="bigpic">' + pic(cur) + '</span><label class="fld">Name<input id="sname" value="' + esc(sh.name) + '" maxlength="60" placeholder="' + (isItem ? 'e.g. Tomatoes' : 'e.g. Snacks') + '" autocomplete="off"></label></div>';
-    h += '<div class="lbl"><span>Picture</span><span id="pichint">' + hint + '</span></div><div class="pgrid">' + PIC_IDS.map(function (p) { return '<button data-act="setpic" data-pic="' + p + '" aria-pressed="' + (sh.pic === p) + '" aria-label="Picture ' + p.replace(/-/g, ' ') + '">' + pic(p) + '</button>'; }).join('') + '</div>';
+    h += '<div id="sugg">' + suggHtml(sh) + '</div>';
+    h += '<div class="lbl"><span>All pictures</span><span id="pichint">' + hint + '</span></div><label class="fld" style="margin-top:6px"><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search pictures</span><input id="psearch" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search pictures, e.g. snack, baby" autocomplete="off" autocapitalize="off"></label><div class="pgrid" id="pgrid">' + gridHtml(sh) + '</div>';
     if (isItem) {
       var al = sh.units && sh.units.length ? sh.units : autoUnits(sh.name, sh.sec);
       h += '<div class="lbl"><span>Sold as</span><span>' + (sh.units && sh.units.length ? 'Chosen by you' : 'Suggested from the name') + '</span></div><div class="chips" role="group" aria-label="Sold as">' + ALL_UNITS.map(function (u) { return '<button data-act="unit" data-u="' + u + '" aria-pressed="' + (al.indexOf(u) !== -1) + '">' + UNIT_NAME[u] + '</button>'; }).join('') + '</div>';
@@ -243,7 +335,11 @@
     var keepQ = document.activeElement && document.activeElement.id === 'q';
     var pos = keepQ ? document.activeElement.selectionStart : 0;
     var body = U.tab === 'plan' ? viewPlan() : U.tab === 'shop' ? viewShop() : U.tab === 'meals' ? viewMeals() : viewHistory();
-    var nav = '<nav aria-label="Main">' + TABS.map(function (t) { return '<button data-act="tab" data-tab="' + t[0] + '"' + (U.tab === t[0] ? ' aria-current="page"' : '') + '>' + I[t[2]] + '<span>' + t[1] + '</span><i></i></button>'; }).join('') + '</nav>';
+    var left = selIds().filter(function (c) { return !S.picked[c.id]; }).length;
+    var nav = '<nav aria-label="Main">' + TABS.map(function (t) {
+      var badge = t[0] === 'shop' && left ? '<b class="navbadge">' + (left > 99 ? '99+' : left) + '</b>' : '';
+      return '<button data-act="tab" data-tab="' + t[0] + '"' + (U.tab === t[0] ? ' aria-current="page"' : '') + (badge ? ' aria-label="Shop, ' + left + ' to buy"' : '') + '><span class="ico">' + I[t[2]] + badge + '</span><span>' + t[1] + '</span><i></i></button>';
+    }).join('') + '</nav>';
     app.innerHTML = body + nav + (U.flash ? '<div class="flash" role="status">' + esc(U.flash) + '</div>' : '') + viewSheet();
     if (keepQ) { var q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }
   }
@@ -262,16 +358,16 @@
   }
   function openItemSheet(c) {
     var def = U.section || (secBy.other ? 'other' : S.secs[0] && S.secs[0].id);
-    U.sheet = c ? { kind: 'item', id: c.id, name: c.name, alt: c.alt || '', sec: c.sec, pic: c.pic || '', units: c.units || null, confirm: false } : { kind: 'item', id: null, name: U.query.trim(), alt: '', sec: def, pic: '', units: null, confirm: false };
+    U.sheet = c ? { kind: 'item', id: c.id, name: c.name, alt: c.alt || '', sec: c.sec, pic: c.auto ? '' : (c.pic || ''), units: c.units || null, confirm: false } : { kind: 'item', id: null, name: U.query.trim(), alt: '', sec: def, pic: '', units: null, confirm: false };
   }
-  function openSecSheet(s) { U.sheet = s ? { kind: 'section', id: s.id, name: s.name, pic: s.pic || '', confirm: false } : { kind: 'section', id: null, name: '', pic: '', confirm: false }; }
+  function openSecSheet(s) { U.sheet = s ? { kind: 'section', id: s.id, name: s.name, pic: s.auto ? '' : (s.pic || ''), confirm: false } : { kind: 'section', id: null, name: '', pic: '', confirm: false }; }
   function saveSheet() {
     var sh = U.sheet, name = sh.name.trim(); if (!name) return;
     if (sh.kind === 'section') {
-      if (sh.id) { var s = secBy[sh.id]; s.name = name; s.pic = sh.pic || (autoPic(name) || autoSecPic(name) || s.pic || ''); }
-      else { S.secs.push({ id: uid('s'), name: name, pic: sh.pic || autoPic(name) || autoSecPic(name) || 'generic-basket' }); }
+      if (sh.id) { var s = secBy[sh.id]; s.name = name; s.pic = sheetPic(sh); s.auto = !sh.pic; }
+      else { S.secs.push({ id: uid('s'), name: name, pic: sheetPic(sh), auto: !sh.pic }); }
     } else {
-      var rec = { name: name, sec: sh.sec, alt: sh.alt.trim(), pic: sh.pic || '', units: sh.units && sh.units.length ? sh.units : undefined };
+      var rec = { name: name, sec: sh.sec, alt: sh.alt.trim(), pic: sheetPic(sh), auto: !sh.pic, units: sh.units && sh.units.length ? sh.units : undefined };
       if (sh.id) { Object.assign(itemBy[sh.id], rec); if (!rec.units) delete itemBy[sh.id].units; var cs = S.sel[sh.id]; if (cs && unitsFor(itemBy[sh.id]).indexOf(cs.u) === -1) { var d = smartDefault(itemBy[sh.id]); S.sel[sh.id] = { q: d.q, u: d.u }; } }
       else { rec.id = uid('i'); rec.alias = ''; S.items.push(rec); if (U.query) U.query = ''; }
     }
@@ -337,11 +433,13 @@
     if (t.id === 'q') { U.query = t.value; render(); }
     else if (t.id === 'sname' && U.sheet) {
       U.sheet.name = t.value;
-      var sh = U.sheet, cur = sh.pic || (sh.kind === 'item' ? (autoPic(sh.name) || secPicOf(sh.sec)) : (autoPic(sh.name) || autoSecPic(sh.name))) || 'generic-basket';
-      var big = document.getElementById('bigpic'); if (big) big.innerHTML = pic(cur);
-      var hint = document.getElementById('pichint'); if (hint) hint.textContent = sh.pic ? 'Chosen by you' : (autoPic(sh.name) || (sh.kind === 'section' && autoSecPic(sh.name)) ? 'Matched from the name' : (sh.kind === 'item' ? 'From the section' : 'Default'));
+      var sh = U.sheet;
+      var big = document.getElementById('bigpic'); if (big) big.innerHTML = pic(sheetPic(sh));
+      var hint = document.getElementById('pichint'); if (hint) hint.textContent = sheetHint(sh);
+      var sg = document.getElementById('sugg'); if (sg) sg.innerHTML = suggHtml(sh);
       var b = document.getElementById('savebtn'); if (b) b.disabled = !sh.name.trim();
-    } else if (t.id === 'salt' && U.sheet) U.sheet.alt = t.value;
+    } else if (t.id === 'psearch' && U.sheet) { U.sheet.pq = t.value; var g = document.getElementById('pgrid'); if (g) g.innerHTML = gridHtml(U.sheet); }
+    else if (t.id === 'salt' && U.sheet) U.sheet.alt = t.value;
   });
   // Picture files that fail to load fall back to an emoji (the only place emoji are used).
   document.addEventListener('error', function (e) {
