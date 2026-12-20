@@ -111,3 +111,28 @@ nav button[aria-current=page] i{background:var(--accent)}
 
 @media (prefers-color-scheme:dark){.tile{background:var(--tbgd);border-color:var(--tbd)}}
 .tile .ct{color:var(--text2)}
+
+/* ---- opening animation (plays once per fresh launch) ---- */
+#splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;background:radial-gradient(circle at 50% 42%,#FFFCF5 0,#FBF6EC 55%,#F2EBD6 100%);--st:#22573A;--stag:#2E6B3F;animation:sp-out .5s ease-in 2.1s forwards}
+@media (prefers-color-scheme:dark){#splash{background:radial-gradient(circle at 50% 42%,#16301F 0,#0E2419 60%,#0A1B12 100%);--st:#F4F8F0;--stag:#A8EC9C}}
+#splash .stage{position:relative;width:300px;height:300px}
+#splash .mark{position:absolute;left:50%;top:50%;width:120px;height:130px;margin:-65px 0 0 -60px;object-fit:contain;opacity:0;animation:sp-mark .7s cubic-bezier(.2,.9,.3,1.2) .05s forwards,sp-sway 1.6s ease-in-out .75s 1}
+#splash .pic{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;opacity:0;animation:sp-pic .8s cubic-bezier(.2,.9,.3,1.1) forwards}
+#splash .pic:nth-child(1){--x:-105px;--y:-95px;animation-delay:.35s}
+#splash .pic:nth-child(2){--x:105px;--y:-95px;animation-delay:.45s}
+#splash .pic:nth-child(3){--x:-120px;--y:20px;animation-delay:.55s}
+#splash .pic:nth-child(4){--x:120px;--y:20px;animation-delay:.65s}
+#splash .pic:nth-child(5){--x:-70px;--y:120px;animation-delay:.75s}
+#splash .pic:nth-child(6){--x:70px;--y:120px;animation-delay:.85s}
+#splash .word{margin-top:6px;font:700 52px/1 ui-serif,"New York",Georgia,serif;color:var(--st);opacity:0;transform:translateY(14px);animation:sp-up .5s ease-out .95s forwards}
+#splash .tag{margin-top:10px;font-size:17px;font-weight:600;color:var(--stag);opacity:0;transform:translateY(10px);animation:sp-up .5s ease-out 1.3s forwards}
+#splash .dots{position:absolute;bottom:90px;display:flex;gap:8px}
+#splash .dots i{width:9px;height:9px;border-radius:5px;background:var(--stag);opacity:.25;animation:sp-dot 1.2s ease-in-out infinite}
+#splash .dots i:nth-child(2){animation-delay:.2s}#splash .dots i:nth-child(3){animation-delay:.4s}
+@keyframes sp-mark{from{opacity:0;transform:scale(.6) rotate(-6deg)}to{opacity:1;transform:none}}
+@keyframes sp-sway{0%,100%{transform:rotate(0)}30%{transform:rotate(-3deg)}70%{transform:rotate(3deg)}}
+@keyframes sp-pic{0%{opacity:0;transform:translate(0,0) scale(.3)}60%{opacity:1;transform:translate(calc(var(--x)*1.12),calc(var(--y)*1.12)) scale(1.08)}100%{opacity:1;transform:translate(var(--x),var(--y))}}
+@keyframes sp-up{to{opacity:1;transform:none}}
+@keyframes sp-dot{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes sp-out{to{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#splash .mark,#splash .word,#splash .tag{animation:none;opacity:1;transform:none}#splash .pic{animation:none;opacity:1;transform:translate(var(--x),var(--y))}#splash .dots{display:none}#splash{animation:sp-out .4s ease-in 1s forwards}}
