@@ -96,34 +96,55 @@ for (const kind of kinds) {
           assert.ok(await page.locator('.srow', { hasText: 'Yeast' }).count() === 1);
         });
 
-        await t.test('shop: remove an item with two taps; meals can be added and removed again', async () => {
+        await t.test('shop: remove ticked items from the menu; meals can be added and removed again', async () => {
           await page.locator('nav button', { hasText: 'Shop' }).click();
           const rows = () => page.locator('.srow').count();
           const r0 = await rows();
           assert.ok(r0 >= 8);
-          assert.equal(await page.locator('[data-act="add"]').count(), 0);
-          await page.locator('[data-act="edit"]').click();
-          const first = page.locator('.srow [data-act="rmitem"]').first();
-          await first.click();
-          assert.equal(await rows(), r0, 'first tap only arms');
-          assert.match(await page.locator('.srow .rm.armed').first().getAttribute('aria-label'), /Tap again to remove/);
-          assert.ok((await page.locator('.srow .rm.armed').first().boundingBox()).height >= 44);
-          await page.locator('.srow .rm.armed').first().click();
+          assert.equal(await page.locator('.pagehead [data-act="add"], .pagehead [data-act="edit"]').count(), 0, 'no + or pencil on Shop');
+          // nothing ticked: the remove entry is disabled
+          await page.locator('[data-act="menu"]').click();
+          assert.equal(await page.locator('[data-act="rmticked"]').isDisabled(), true);
+          await page.locator('[data-act="menu"]').click();
+          // tick one item, cancel once, then confirm
+          await page.locator('.srow', { hasText: 'Mushrooms' }).click();
+          await page.locator('[data-act="menu"]').click();
+          assert.match(await page.locator('[data-act="rmticked"]').textContent(), /Remove ticked from list \(1\)/);
+          await page.locator('[data-act="rmticked"]').click();
+          assert.match(await page.locator('.sheet .tt').textContent(), /Remove 1 item\?/);
+          await page.locator('.sheet .top [data-act="rmcancel"]').click();
+          assert.equal(await rows(), r0, 'cancel keeps the item');
+          await page.locator('[data-act="menu"]').click();
+          await page.locator('[data-act="rmticked"]').click();
+          await page.locator('[data-act="rmconfirm"]').click();
           assert.equal(await rows(), r0 - 1);
-          await page.locator('[data-act="edit"]').click();
+          assert.match(await page.locator('.flash').textContent(), /^1 item removed from Shop$/);
           // meals: undo the pizza, keep what the burger also needs
           await page.locator('nav button', { hasText: 'Meals' }).click();
+          await page.locator('[data-act="mode"][data-meal="burger"][data-mode="scratch"]').click();
           await page.locator('[data-act="addmeal"][data-meal="burger"]').click();
           await page.locator('nav button', { hasText: 'Meals' }).click();
           assert.equal(await page.locator('[data-act="rmmeal"][data-meal="burger"]').count(), 1);
-          const shared = await page.evaluate(() => {
-            const ids = (m) => { const md = m.modes.length ? (m.modes.find((x) => x.id === (window.__TITI.state().mode[m.id])) || m.modes[0]) : null; return (md ? md.ids : []).concat(m.rest); };
-            const a = MEALS.find((m) => m.id === 'pizza'), b = MEALS.find((m) => m.id === 'burger');
-            return ids(a).filter((i) => ids(b).includes(i));
+          const info = await page.evaluate(() => {
+            const S = window.__TITI.state(), pz = (S.mealAdded.pizza || []).filter((i) => S.sel[i]), bg = S.mealAdded.burger || [];
+            return { shared: pz.filter((i) => bg.includes(i)), only: pz.filter((i) => !bg.includes(i)).length };
           });
+          const shared = info.shared;
+          assert.ok(shared.length > 0, JSON.stringify(await page.evaluate(() => ({ a: window.__TITI.state().mealAdded, m: window.__TITI.state().mode }))));
           await page.locator('nav button', { hasText: 'Meals' }).click();
+          // B5: the page keeps its scroll position when the button arms
+          await page.evaluate(() => { document.querySelector('main').scrollTop = 120; });
+          const before = await page.evaluate(() => document.querySelector('main').scrollTop);
           await page.locator('[data-act="rmmeal"][data-meal="pizza"]').click();
-          assert.match(await page.locator('[data-act="rmmeal"][data-meal="pizza"]').textContent(), /Tap again/);
+          assert.equal(await page.evaluate(() => document.querySelector('main').scrollTop), before, 'scroll is kept');
+          const label = await page.locator('[data-act="rmmeal"][data-meal="pizza"]').textContent();
+          assert.match(label, /Tap again to remove \d+ items?/);
+          // B6: the number counts only what really goes (shared items stay)
+          assert.equal(Number(label.match(/(\d+)/)[1]), info.only, 'armed count leaves out shared items: ' + label + ' vs ' + JSON.stringify(info));
+          // B8: switching the mode disarms the button
+          await page.locator('[data-act="mode"][data-meal="pizza"][data-mode="ready"]').first().click();
+          assert.doesNotMatch(await page.locator('[data-act="rmmeal"][data-meal="pizza"]').textContent(), /Tap again/);
+          await page.locator('[data-act="rmmeal"][data-meal="pizza"]').click();
           await page.locator('[data-act="rmmeal"][data-meal="pizza"]').click();
           const sel = await page.evaluate(() => Object.keys(window.__TITI.state().sel));
           for (const i of shared) assert.ok(sel.includes(i), 'shared item stays for the burger: ' + i);
@@ -132,6 +153,19 @@ for (const kind of kinds) {
           await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
           const sel2 = await page.evaluate(() => Object.keys(window.__TITI.state().sel));
           for (const i of shared) assert.ok(!sel2.includes(i), 'gone once no meal needs it: ' + i);
+        });
+
+        await t.test('an item planned by hand survives adding and removing a meal that contains it (T1)', async () => {
+          await page.evaluate(() => { const S = window.__TITI.state(); for (const k of Object.keys(S.sel)) delete S.sel[k]; S.mealAdded = {}; });
+          await page.locator('nav button', { hasText: 'Plan' }).click();
+          const id = await page.evaluate(() => { const b = MEALS.find((m) => m.id === 'burger'); return b.rest[0]; });
+          await page.evaluate((i) => { const S = window.__TITI.state(); S.sel[i] = { q: 1, u: 'pc' }; }, id);
+          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await page.locator('[data-act="addmeal"][data-meal="burger"]').click();
+          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
+          await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
+          assert.ok(await page.evaluate((i) => !!window.__TITI.state().sel[i], id), 'hand-planned item stays');
         });
 
         await t.test('add section and item with picture, edit, two-tap delete', async () => {
