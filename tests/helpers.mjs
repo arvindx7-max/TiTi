@@ -21,7 +21,7 @@ export function serve() {
   });
 }
 export async function launch(kind = 'chromium') {
-  const opts = { args: ['--no-sandbox'] };
+  const opts = kind === 'webkit' ? {} : { args: ['--no-sandbox'] };
   if (kind === 'chromium' && process.env.CHROME_PATH) opts.executablePath = process.env.CHROME_PATH;
   return (kind === 'webkit' ? webkit : chromium).launch(opts);
 }

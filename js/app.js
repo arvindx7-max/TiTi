@@ -1,7 +1,7 @@
 /* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
 'use strict';
 (function () {
-  var VERSION = 'v1.2';
+  var VERSION = 'v1.3';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -171,7 +171,6 @@
 
   // ---------- icons ----------
   var I = {
-    x: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     pencil: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
     back: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
@@ -197,6 +196,8 @@
   function secItems(id) { return S.items.filter(function (c) { return c.sec === id; }); }
   function qtyLabel(id) { var s = S.sel[id]; return s ? fmtQty(s.q, s.u) : ''; }
   function unown(id) { Object.keys(S.mealAdded).forEach(function (k) { S.mealAdded[k] = S.mealAdded[k].filter(function (x) { return x !== id; }); if (!S.mealAdded[k].length) delete S.mealAdded[k]; }); }
+  function countWord(n) { return n + (n === 1 ? ' item' : ' items'); }
+  function mealOnly(m) { var keep = {}; Object.keys(S.mealAdded).forEach(function (k) { if (k !== m.id) S.mealAdded[k].forEach(function (x) { keep[x] = true; }); }); return mealIds(m).filter(function (i) { return !keep[i]; }); }
   function mealIds(m) { return (S.mealAdded[m.id] || []).filter(function (i) { return S.sel[i]; }); }
   function setSel(c, on) { if (on) { if (!S.sel[c.id]) { var d = smartDefault(c); S.sel[c.id] = { q: d.q, u: d.u }; } } else { delete S.sel[c.id]; delete S.picked[c.id]; unown(c.id); } }
   function matches(c, q) { var n = norm(q); return norm(c.name).indexOf(n) !== -1 || norm(c.alias).indexOf(n) !== -1 || norm(c.alt).indexOf(n) !== -1; }
@@ -267,8 +268,8 @@
     return h;
   }
   function viewShop() {
-    var all = selIds(), st = weekStats(), h = viewPageHead('Shopping List', { sub: all.length ? all.length + ' items this week' : '', editOnly: true }).replace('data-act="back"', 'data-act="gohome"');
-    h += '<main>' + (U.editing && all.length ? '<div class="hint">Edit mode · tap ✕ twice to take an item off this week\'s list</div>' : '');
+    var all = selIds(), st = weekStats(), h = viewPageHead('Shopping List', { sub: all.length ? all.length + ' items this week' : '' }).replace('data-act="back"', 'data-act="gohome"');
+    h += '<main>';
     if (!all.length) h += '<div class="empty">' + pic('generic-basket') + 'Nothing to buy yet. Choose items in Plan or add a meal, and they appear here.</div>';
     else {
       h += '<div class="prog">' + ring(92, st.n ? st.done / st.n : 0, st.done + '/' + st.n, 'shopped') + '<div class="r"><div class="l"><span>Items Shopped</span><span>' + (st.n - st.done) + ' left</span></div><div class="bar"><i style="width:' + (st.n ? 100 * st.done / st.n : 0) + '%"></i></div><button class="primary" data-act="mark"' + (st.done ? '' : ' disabled') + '>Mark as Shopped</button></div></div>';
@@ -277,12 +278,11 @@
         if (!rows.length) return;
         h += '<div class="secl">' + esc(s.name) + '</div><div class="list" style="margin-top:6px">' + rows.map(function (c) {
           var p = !!S.picked[c.id];
-          if (U.editing) { var armed = U.arm === c.id; return '<div class="srow"><span class="tx"><span class="nm">' + esc(c.name) + '<span class="q">' + esc(qtyLabel(c.id)) + '</span></span>' + (c.alt ? '<span class="sub" style="display:block">' + esc(c.alt) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '<button class="ebtn rm' + (armed ? ' armed' : '') + '" data-act="rmitem" data-id="' + esc(c.id) + '" aria-label="' + (armed ? 'Tap again to remove ' : 'Remove ') + esc(c.name) + ' from Shop">' + (armed ? 'Remove?' : I.x) + '</button></div>'; }
           return '<button class="srow" data-act="pick" data-id="' + esc(c.id) + '" aria-pressed="' + p + '"><span class="cb">' + (p ? I.check : '') + '</span><span class="tx"><span class="nm">' + esc(c.name) + '<span class="q">' + esc(qtyLabel(c.id)) + '</span></span>' + (c.alt ? '<span class="sub" style="display:block">' + esc(c.alt) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>';
         }).join('') + '</div>';
       });
     }
-    h += '</main><div class="shopbar">' + (U.menu ? '<div class="menu" role="menu"><button role="menuitem" data-act="selall">' + (all.length && st.done === all.length ? 'Clear all' : 'Select all') + '</button><button role="menuitem" data-act="mark">Mark as Shopped</button></div>' : '') +
+    h += '</main><div class="shopbar">' + (U.menu ? '<div class="menu" role="menu"><button role="menuitem" data-act="selall">' + (all.length && st.done === all.length ? 'Clear all' : 'Select all') + '</button><button role="menuitem" data-act="mark">Mark as Shopped</button><button role="menuitem" class="rmi" data-act="rmticked"' + (st.done ? '' : ' disabled') + '>Remove ticked from list' + (st.done ? ' (' + st.done + ')' : '') + '</button></div>' : '') +
       '<button class="rbtn" data-act="buyagain" aria-label="Buy again from last trip"' + (S.history.length ? '' : ' disabled') + '>' + I.cart + '</button><button class="rbtn" data-act="menu" aria-label="More actions" aria-expanded="' + U.menu + '">' + I.dots + '</button></div>';
     return h;
   }
@@ -297,7 +297,7 @@
       if (m.modes.length) h += '<div class="seg" role="group" aria-label="' + esc(m.modeLabel) + '">' + m.modes.map(function (x) { return '<button data-act="mode" data-meal="' + m.id + '" data-mode="' + x.id + '" aria-pressed="' + (md.id === x.id) + '">' + esc(x.label) + '</button>'; }).join('') + '</div>';
       h += '<div class="d">' + (md ? '<b>' + esc(md.title) + '</b>' + esc(names(md.ids)) : '') + '<b>' + (md ? 'Rest of the ingredients' : 'Ingredients') + '</b>' + esc(names(m.rest)) + '</div>';
       var mine = mealIds(m).length;
-      if (mine) h += '<button class="primary undo' + (U.armMeal === m.id ? ' armed' : '') + '" data-act="rmmeal" data-meal="' + m.id + '">' + (U.armMeal === m.id ? 'Tap again to remove ' + mine + (mine === 1 ? ' item' : ' items') : 'Added · tap to remove') + '</button></div>';
+      if (mine) h += '<button class="primary undo' + (U.armMeal === m.id ? ' armed' : '') + '" data-act="rmmeal" data-meal="' + m.id + '">' + (U.armMeal === m.id ? (mealOnly(m).length ? 'Tap again to remove ' + countWord(mealOnly(m).length) : 'Tap again · items stay, another meal needs them') : 'Added · tap to remove') + '</button></div>';
       else h += '<button class="primary" data-act="addmeal" data-meal="' + m.id + '">Add ' + esc(m.name) + ' to Shop</button></div>';
     });
     return h + '</main>';
@@ -315,6 +315,7 @@
     return h + '</main>';
   }
   function viewSheet() {
+    if (U.confirmRm) { var n = selIds().filter(function (c) { return S.picked[c.id]; }).length; return '<button class="scrim" data-act="rmcancel" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Remove ticked items"><div class="top"><span class="serif tt">Remove ' + n + (n === 1 ? ' item' : ' items') + '?</span><button data-act="rmcancel">Cancel</button></div><p style="margin:4px 0 0;color:var(--text2);font-size:16px;line-height:1.4">They come off this week\'s list. They are not logged to History and stay in the catalogue.</p><button class="primary dangerbtn" data-act="rmconfirm">Remove ' + n + (n === 1 ? ' item' : ' items') + '</button></div>'; }
     var sh = U.sheet; if (!sh) return '';
     var isItem = sh.kind === 'item', cur = sheetPic(sh);
     var title = (sh.id ? 'Edit ' : 'New ') + (isItem ? 'item' : 'section');
@@ -383,27 +384,28 @@
     var sh = U.sheet;
     if (!sh.confirm) { sh.confirm = true; return; }
     if (sh.kind === 'section') {
-      secItems(sh.id).forEach(function (c) { delete S.sel[c.id]; delete S.picked[c.id]; });
+      secItems(sh.id).forEach(function (c) { delete S.sel[c.id]; delete S.picked[c.id]; unown(c.id); });
       S.items = S.items.filter(function (c) { return c.sec !== sh.id; }); S.secs = S.secs.filter(function (s) { return s.id !== sh.id; });
-    } else { delete S.sel[sh.id]; delete S.picked[sh.id]; S.items = S.items.filter(function (c) { return c.id !== sh.id; }); }
+    } else { delete S.sel[sh.id]; delete S.picked[sh.id]; unown(sh.id); S.items = S.items.filter(function (c) { return c.id !== sh.id; }); }
     index(); save(); say(sh.kind === 'section' ? 'Section deleted' : 'Item deleted'); U.sheet = null;
   }
   var ACT = {
-    tab: function (t) { U.arm = null; U.armMeal = null; U.tab = t.dataset.tab; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
+    tab: function (t) { U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
     back: function () { if (U.section) { U.section = null; U.editing = false; } },
     gohome: function () { U.tab = 'plan'; U.section = null; U.editing = false; },
     add: function () { if (U.section) openItemSheet(null); else if (U.query.trim()) openItemSheet(null); else openSecSheet(null); },
     addnew: function () { openItemSheet(null); },
-    edit: function () { U.editing = !U.editing; U.arm = null; },
+    edit: function () { U.editing = !U.editing; },
     opensec: function (t) { var s = secBy[t.dataset.id]; if (U.editing) openSecSheet(s); else { U.section = s.id; } },
     openshop: function () { U.tab = 'shop'; U.editing = false; },
-    rmitem: function (t) { var id = t.dataset.id; if (U.arm !== id) { U.arm = id; return; } U.arm = null; var c = itemBy[id]; setSel(c, false); save(); say(c.name + ' removed from Shop'); },
+    rmticked: function () { U.menu = false; U.confirmRm = true; },
+    rmcancel: function () { U.confirmRm = false; },
+    rmconfirm: function () { var ids = selIds().filter(function (c) { return S.picked[c.id]; }); ids.forEach(function (c) { setSel(c, false); }); U.confirmRm = false; save(); say(countWord(ids.length) + ' removed from Shop'); },
     rmmeal: function (t) {
       var id = t.dataset.meal; if (U.armMeal !== id) { U.armMeal = id; return; }
-      U.armMeal = null; var mine = mealIds({ id: id }), keep = {};
-      Object.keys(S.mealAdded).forEach(function (k) { if (k !== id) S.mealAdded[k].forEach(function (x) { keep[x] = true; }); });
-      var n = 0; mine.forEach(function (i) { if (!keep[i]) { var c = itemBy[i]; if (c) { delete S.sel[i]; delete S.picked[i]; n++; } } });
-      delete S.mealAdded[id]; save(); say(n ? n + ' items removed from Shop' : 'Nothing to remove: the other meal still needs these');
+      U.armMeal = null; var gone = mealOnly({ id: id });
+      gone.forEach(function (i) { delete S.sel[i]; delete S.picked[i]; });
+      delete S.mealAdded[id]; save(); say(gone.length ? countWord(gone.length) + ' removed from Shop' : 'Nothing to remove: the other meal still needs these');
     },
     edititem: function (t) { openItemSheet(itemBy[t.dataset.id]); },
     toggle: function (t) { var c = itemBy[t.dataset.id]; setSel(c, !S.sel[c.id]); save(); },
@@ -414,7 +416,7 @@
     buyagain: function () { if (!S.history.length) return; var n = 0; S.history[0].items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); say(n ? 'Added ' + n + ' items from the last trip' : 'Those items are already on the list'); },
     again: function (t) { var d = S.history[+t.dataset.i], n = 0; d.items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); U.tab = 'shop'; say(n ? 'Added ' + n + ' items to Shop' : 'Those items are already on the list'); },
     day: function (t) { var i = +t.dataset.i; U.openDay = U.openDay === i ? -1 : i; },
-    mode: function (t) { S.mode[t.dataset.meal] = t.dataset.mode; save(); },
+    mode: function (t) { U.armMeal = null; S.mode[t.dataset.meal] = t.dataset.mode; save(); },
     addmeal: function (t) {
       var m = MEALS.filter(function (x) { return x.id === t.dataset.meal; })[0], md = m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null;
       var all = (md ? md.ids : []).concat(m.rest).filter(function (i) { return itemBy[i]; }), had = {}; all.forEach(function (i) { had[i] = !!S.sel[i]; });
@@ -437,7 +439,7 @@
     var f = ACT[t.dataset.act]; if (!f) return;
     var scroller = app.querySelector('main'), top = scroller ? scroller.scrollTop : 0, sheetEl = app.querySelector('.sheet'), stop = sheetEl ? sheetEl.scrollTop : 0;
     f(t); render();
-    var m2 = app.querySelector('main'); if (m2 && ['toggle', 'pick', 'mode', 'day', 'selall', 'unit', 'setpic', 'delsheet'].indexOf(t.dataset.act) !== -1) m2.scrollTop = top;
+    var m2 = app.querySelector('main'); if (m2 && ['toggle', 'pick', 'mode', 'day', 'selall', 'unit', 'setpic', 'delsheet', 'rmmeal', 'rmconfirm'].indexOf(t.dataset.act) !== -1) m2.scrollTop = top;
     var s2 = app.querySelector('.sheet'); if (s2 && sheetEl) s2.scrollTop = stop;
   });
   app.addEventListener('change', function (e) {
