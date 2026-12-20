@@ -75,6 +75,9 @@ var ITEMS = [
   ['baby-lotion', 'Baby lotion', 'baby', '', 'babycreme babylotion'], ['baby-shampoo', 'Baby shampoo', 'baby', '', 'babyshampoo'], ['nappy-cream', 'Nappy cream', 'baby', '', 'wundcreme popocreme'],
   ['baby-bottle', 'Baby bottle', 'baby', '', 'babyflasche flasche'],
   ['tissues', 'Facial tissues', 'household', '', 'taschentuecher tempo'], ['napkins', 'Napkins', 'household', '', 'servietten'],
+  ['pacifier', 'Pacifier', 'baby', '', 'schnuller nuckel'], ['baby-bib', 'Baby bibs', 'baby', '', 'laetzchen'], ['sippy-cup', 'Sippy cup', 'baby', '', 'trinklernbecher schnabeltasse'],
+  ['baby-spoon', 'Baby spoons', 'baby', '', 'babyloeffel'], ['teether', 'Teether', 'baby', '', 'beissring zahnungshilfe'], ['baby-toothbrush', 'Baby toothbrush', 'baby', '', 'babyzahnbuerste'],
+  ['cotton-buds', 'Cotton buds', 'household', '', 'wattestaebchen'], ['sanitiser', 'Hand sanitiser', 'household', '', 'desinfektionsmittel handdesinfektion'], ['plasters', 'Plasters', 'household', '', 'pflaster'],
   ['ready-meal', 'Ready meal', 'other', 'ready to eat', 'fertiggericht']
 ];
 
@@ -89,7 +92,7 @@ var PIC_IDS = ['tomatoes', 'onions', 'potatoes', 'coriander', 'cucumber', 'brocc
   'orange-juice', 'water', 'tea', 'coffee', 'soda', 'cola', 'sparkling-water', 'lemonade', 'tonic-water', 'generic-bottle',
   'beer', 'wine', 'whiskey', 'vodka', 'rum', 'red-wine', 'rose-wine', 'white-wine', 'sparkling-wine', 'gin',
   'kitchen-paper', 'plastic-bags', 'dish-soap', 'laundry-detergent', 'toilet-paper', 'sponges', 'foil', 'cling-film', 'candles', 'batteries', 'bin-liners', 'toothpaste',
-  'baby-cereal', 'baby-muesli', 'formula', 'baby-food-jar', 'fruit-pouch', 'baby-snacks', 'rusks', 'diapers', 'wipes', 'baby-lotion', 'baby-shampoo', 'nappy-cream', 'baby-bottle', 'tissues', 'napkins',
+  'baby-cereal', 'baby-muesli', 'formula', 'baby-food-jar', 'fruit-pouch', 'baby-snacks', 'rusks', 'diapers', 'wipes', 'baby-lotion', 'baby-shampoo', 'nappy-cream', 'baby-bottle', 'tissues', 'napkins', 'pacifier', 'baby-bib', 'sippy-cup', 'baby-spoon', 'teether', 'baby-toothbrush', 'cotton-buds', 'sanitiser', 'plasters',
   'pizza', 'burger', 'egg-puff', 'taco', 'burrito', 'ready-meal', 'generic-jar', 'generic-box', 'generic-bag', 'generic-basket'];
 
 // Picture matching from a typed name (English and German words). Checked in order: specific phrases first.
@@ -99,6 +102,9 @@ var PIC_WORDS = [
   ['fruit-pouch', 'pouch pouches quetschie fruchtmus'], ['baby-snacks', 'baby_snack baby_snacks baby_puffs babysnack'], ['rusks', 'rusk rusks zwieback baby_biscuits'], ['diapers', 'diaper diapers nappy nappies windel windeln pampers'],
   ['wipes', 'wipe wipes baby_wipes feuchttuch feuchttuecher'], ['baby-lotion', 'baby_lotion baby_cream babycreme'], ['baby-shampoo', 'baby_shampoo shampoo'], ['nappy-cream', 'nappy_cream diaper_cream wundcreme'],
   ['baby-bottle', 'baby_bottle babyflasche'], ['tissues', 'facial_tissue facial_tissues tissue_box taschentuch taschentuecher tempo'], ['napkins', 'napkin napkins serviette servietten'],
+  ['pacifier', 'pacifier dummy schnuller nuckel'], ['baby-bib', 'bib bibs baby_bib laetzchen'], ['sippy-cup', 'sippy sippy_cup trinklernbecher schnabeltasse'], ['baby-spoon', 'baby_spoon baby_spoons babyloeffel'],
+  ['teether', 'teether teething beissring zahnungshilfe'], ['baby-toothbrush', 'baby_toothbrush babyzahnbuerste'], ['cotton-buds', 'cotton_bud cotton_buds q_tips qtips wattestaebchen'],
+  ['sanitiser', 'sanitiser sanitizer hand_sanitiser hand_sanitizer desinfektionsmittel handdesinfektion'], ['plasters', 'plaster plasters band_aid bandaid pflaster'],
   ['sweet-potato', 'sweet_potato suesskartoffel süßkartoffel'], ['green-chilli', 'green_chilli chili chilly'], ['chilli-powder', 'chilli_powder chili_powder pepper_powder masala gewürz'],
   ['coconut-milk', 'coconut_milk kokosmilch'], ['plant-milk', 'oat_milk soy_milk almond_milk plant_milk hafermilch sojamilch'], ['pizza-base', 'pizza_base pizza_dough pizzateig'],
   ['pizza-sauce', 'pizza_sauce'], ['burger-buns', 'burger_bun bun brioche'], ['burger-sauce', 'burger_sauce mayo mayonnaise'], ['frozen-peas', 'frozen_peas'], ['frozen-veg', 'frozen_veg tiefkühlgemüse'],
@@ -139,7 +145,7 @@ var SEC_WORDS = [
   ['generic-basket', 'other misc sonstiges']
 ];
 // Items and sections added to the built-in catalogue after v1: merged into saved data once (see mergeCatalogue in app.js).
-var V11 = { secs: ['baby'], items: ['baby-cereal', 'baby-muesli', 'formula', 'baby-food-jar', 'fruit-pouch', 'baby-snacks', 'rusks', 'diapers', 'wipes', 'baby-lotion', 'baby-shampoo', 'nappy-cream', 'baby-bottle', 'tissues', 'napkins'] };
+var V11 = { secs: ['baby'], items: ['baby-cereal', 'baby-muesli', 'formula', 'baby-food-jar', 'fruit-pouch', 'baby-snacks', 'rusks', 'diapers', 'wipes', 'baby-lotion', 'baby-shampoo', 'nappy-cream', 'baby-bottle', 'tissues', 'napkins', 'pacifier', 'baby-bib', 'sippy-cup', 'baby-spoon', 'teether', 'baby-toothbrush', 'cotton-buds', 'sanitiser', 'plasters'] };
 
 var MEALS = [
   { id: 'pizza', name: 'Pizza', pic: 'pizza', modeLabel: 'How to make the pizza base',
