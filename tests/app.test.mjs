@@ -96,6 +96,44 @@ for (const kind of kinds) {
           assert.ok(await page.locator('.srow', { hasText: 'Yeast' }).count() === 1);
         });
 
+        await t.test('shop: remove an item with two taps; meals can be added and removed again', async () => {
+          await page.locator('nav button', { hasText: 'Shop' }).click();
+          const rows = () => page.locator('.srow').count();
+          const r0 = await rows();
+          assert.ok(r0 >= 8);
+          assert.equal(await page.locator('[data-act="add"]').count(), 0);
+          await page.locator('[data-act="edit"]').click();
+          const first = page.locator('.srow [data-act="rmitem"]').first();
+          await first.click();
+          assert.equal(await rows(), r0, 'first tap only arms');
+          assert.match(await page.locator('.srow .rm.armed').first().getAttribute('aria-label'), /Tap again to remove/);
+          assert.ok((await page.locator('.srow .rm.armed').first().boundingBox()).height >= 44);
+          await page.locator('.srow .rm.armed').first().click();
+          assert.equal(await rows(), r0 - 1);
+          await page.locator('[data-act="edit"]').click();
+          // meals: undo the pizza, keep what the burger also needs
+          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await page.locator('[data-act="addmeal"][data-meal="burger"]').click();
+          await page.locator('nav button', { hasText: 'Meals' }).click();
+          assert.equal(await page.locator('[data-act="rmmeal"][data-meal="burger"]').count(), 1);
+          const shared = await page.evaluate(() => {
+            const ids = (m) => { const md = m.modes.length ? (m.modes.find((x) => x.id === (window.__TITI.state().mode[m.id])) || m.modes[0]) : null; return (md ? md.ids : []).concat(m.rest); };
+            const a = MEALS.find((m) => m.id === 'pizza'), b = MEALS.find((m) => m.id === 'burger');
+            return ids(a).filter((i) => ids(b).includes(i));
+          });
+          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await page.locator('[data-act="rmmeal"][data-meal="pizza"]').click();
+          assert.match(await page.locator('[data-act="rmmeal"][data-meal="pizza"]').textContent(), /Tap again/);
+          await page.locator('[data-act="rmmeal"][data-meal="pizza"]').click();
+          const sel = await page.evaluate(() => Object.keys(window.__TITI.state().sel));
+          for (const i of shared) assert.ok(sel.includes(i), 'shared item stays for the burger: ' + i);
+          assert.equal(await page.locator('[data-act="addmeal"][data-meal="pizza"]').count(), 1);
+          await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
+          await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
+          const sel2 = await page.evaluate(() => Object.keys(window.__TITI.state().sel));
+          for (const i of shared) assert.ok(!sel2.includes(i), 'gone once no meal needs it: ' + i);
+        });
+
         await t.test('add section and item with picture, edit, two-tap delete', async () => {
           await page.locator('nav button', { hasText: 'Plan' }).click();
           await page.locator('.search [data-act="add"]').click();
