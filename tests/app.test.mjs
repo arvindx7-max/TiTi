@@ -228,6 +228,30 @@ for (const kind of kinds) {
           assert.equal(await page.evaluate(() => window.__TITI.state().unmatched.length), 0);
         });
 
+        await t.test('v1.4.1: edit mode hides the tick boxes and the this-week marks', async () => {
+          await page.evaluate(() => { window.__TITI.state().sel.tomatoes = { q: 1, u: 'kg' }; });
+          await page.locator('nav button', { hasText: 'Plan' }).click();
+          assert.ok(await page.locator('.tile .on').count() >= 1, 'normal mode shows the this-week line');
+          await page.locator('.search [data-act="edit"]').click();
+          assert.equal(await page.locator('.tile .on').count(), 0, 'no this-week line on tiles in edit mode');
+          await page.fill('#q', 'tomato');
+          assert.ok(await page.locator('.irow').count() >= 1);
+          assert.equal(await page.locator('.irow .chk').count(), 0, 'no tick box in search results in edit mode');
+          assert.equal(await page.locator('.irow.on').count(), 0);
+          await page.fill('#q', '');
+          await page.locator('.search [data-act="edit"]').click();
+          await page.locator('.tile', { hasText: 'Vegetables' }).click();
+          await page.locator('.pagehead [data-act="edit"]').click();
+          assert.equal(await page.locator('.irow .chk').count(), 0, 'no tick box in a section in edit mode');
+          assert.equal(await page.locator('.irow.on').count(), 0, 'no highlight in edit mode');
+          assert.ok(await page.locator('.irow [data-act="edititem"]').count() >= 1);
+          await page.locator('.pagehead [data-act="edit"]').click();
+          assert.ok(await page.locator('.irow .chk').count() >= 1, 'tick boxes are back when edit mode closes');
+          assert.ok(await page.locator('.irow.on').count() >= 1);
+          await page.evaluate(() => { delete window.__TITI.state().sel.tomatoes; });
+          await page.locator('[data-act="back"]').click();
+        });
+
         await t.test('no double-tap zoom, Shop tab badge counts items still to buy', async () => {
           assert.equal(await page.evaluate(() => getComputedStyle(document.body).touchAction), 'manipulation');
           await page.locator('nav button', { hasText: 'Plan' }).click();
@@ -264,6 +288,8 @@ for (const kind of kinds) {
           assert.match((await pics('Cleaning')).big, /sponges/);
           assert.match((await pics('Spices')).big, /chilli-powder/);
           await page.locator('.search [data-act="add"]').click();
+          const boxes = await page.locator('#pgrid button').evaluateAll((b) => b.slice(0, 15).map((x) => { const r = x.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }));
+          for (let i = 5; i < boxes.length; i++) assert.ok(boxes[i][0] >= boxes[i - 5][1] - 1, 'v1.4.1 B12: picture tiles do not overlap the row above');
           await page.fill('#psearch', 'wine');
           assert.ok((await page.locator('#pgrid button').count()) >= 4);
           assert.ok((await page.locator('#pgrid button').count()) < 20);

@@ -1,7 +1,7 @@
 /* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
 'use strict';
 (function () {
-  var VERSION = 'v1.4';
+  var VERSION = 'v1.4.1';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -250,9 +250,9 @@
       '</div>' + (opts.sub ? '<span class="sub">' + esc(opts.sub) + '</span>' : '') + '</header>';
   }
   function rowItem(c, showSec) {
-    var on = !!S.sel[c.id], sub = c.alt || '';
+    var on = !!S.sel[c.id], sub = c.alt || '', ed = !!U.editing; // in edit mode the pencil is the action: no tick box, no highlight
     if (showSec && secBy[c.sec]) sub = (sub ? sub + ' · ' : '') + secBy[c.sec].name;
-    var h = '<div class="irow' + (on ? ' on' : '') + '" data-row="' + esc(c.id) + '"><button class="chk" data-act="toggle" data-id="' + esc(c.id) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Remove ' : 'Add ') + esc(c.name) + (on ? ' from this week' : ' to this week') + '"><span>' + (on ? I.check : '') + '</span></button>' +
+    var h = '<div class="irow' + (on && !ed ? ' on' : '') + '" data-row="' + esc(c.id) + '">' + (ed ? '' : '<button class="chk" data-act="toggle" data-id="' + esc(c.id) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Remove ' : 'Add ') + esc(c.name) + (on ? ' from this week' : ' to this week') + '"><span>' + (on ? I.check : '') + '</span></button>') +
       '<div class="tx"><div class="nm">' + esc(c.name) + '</div>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
     if (U.editing) h += '<button class="ebtn" data-act="edititem" data-id="' + esc(c.id) + '" aria-label="Edit ' + esc(c.name) + '">' + I.pencil + '</button>';
     else if (on) h += qtySelect(c);
@@ -298,7 +298,7 @@
     } else h += '<div class="hint">Edit mode · tap a section to rename it, change its picture or delete it</div>';
     h += '<div class="grid">' + S.secs.map(function (s, i) {
       var items = secItems(s.id), on = items.filter(function (c) { return S.sel[c.id]; }).length;
-      return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span class="tx"><span class="nm">' + esc(s.name) + '</span><span class="ct">' + items.length + (items.length === 1 ? ' item' : ' items') + (on ? '<span class="on">' + on + ' this week</span>' : '') + '</span></span>' + (U.editing ? I.pencil : '') + '</button>';
+      return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span class="tx"><span class="nm">' + esc(s.name) + '</span><span class="ct">' + items.length + (items.length === 1 ? ' item' : ' items') + (on && !U.editing ? '<span class="on">' + on + ' this week</span>' : '') + '</span></span>' + (U.editing ? I.pencil : '') + '</button>';
     }).join('') + '</div>';
     if (!U.editing && S.unmatched && S.unmatched.length) h += '<button class="unmbtn" data-act="openun">Names I couldn\'t match (' + S.unmatched.length + ')</button>';
     return h + '</main>';
