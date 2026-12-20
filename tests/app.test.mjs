@@ -18,6 +18,7 @@ for (const kind of kinds) {
         const errors = [];
         page.on('pageerror', (e) => errors.push(String(e)));
         page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+        await page.addInitScript(() => { try { sessionStorage.setItem('titi-splash', '1'); } catch (e) { /* ignore */ } });
         await page.goto(server.url);
         t.after(() => browser.close());
 
@@ -134,3 +135,22 @@ for (const kind of kinds) {
     }
   }
 }
+
+test('opening animation plays on a fresh launch, not on reload or resume', async () => {
+  const browser = await launch(kinds[0]);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.goto(server.url);
+  assert.equal(await page.locator('#splash').count(), 1);
+  assert.equal(await page.locator('#splash .pic').count(), 6);
+  await page.waitForSelector('#splash', { state: 'detached', timeout: 5000 });
+  assert.equal(await page.locator('.tile').count() > 0, true);
+  await page.reload();
+  assert.equal(await page.locator('#splash').count(), 0);
+  const p2 = await ctx.newPage(); // new tab = new session = fresh launch; tap skips
+  await p2.goto(server.url);
+  assert.equal(await p2.locator('#splash').count(), 1);
+  await p2.locator('#splash').click({ force: true });
+  assert.equal(await p2.locator('#splash').count(), 0);
+  await browser.close();
+});

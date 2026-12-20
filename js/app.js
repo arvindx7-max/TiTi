@@ -348,6 +348,21 @@
     var t = e.target; if (t && t.tagName === 'IMG' && t.dataset && t.dataset.pic) { var s = document.createElement('span'); s.className = 'emo'; s.textContent = FALLBACK_EMOJI; t.replaceWith(s); }
   }, true);
   window.addEventListener('pageshow', function () { /* nothing to refresh: data is local */ });
+  // Opening animation: once per fresh launch. Opening the app again from the background keeps the same page (and session), so it does not replay.
+  function splash() {
+    var seen = false;
+    try { seen = sessionStorage.getItem('titi-splash') === '1'; sessionStorage.setItem('titi-splash', '1'); } catch (e) { /* storage blocked: play every time */ }
+    if (seen) return;
+    var d = document.createElement('div');
+    d.id = 'splash'; d.setAttribute('aria-hidden', 'true');
+    d.innerHTML = '<div class="stage">' + ['tomatoes', 'apples', 'carrots', 'milk', 'bread', 'rice'].map(function (p) { return '<img class="pic" src="img/' + p + '.webp" alt="">'; }).join('') + '<img class="mark" src="icons/logo-mark.png" alt=""></div><div class="word">TiTi</div><div class="tag">Plan · Shop · Enjoy</div><div class="dots"><i></i><i></i><i></i></div>';
+    document.body.appendChild(d);
+    var done = function () { if (d.parentNode) d.parentNode.removeChild(d); };
+    d.addEventListener('click', done);
+    d.addEventListener('animationend', function (e) { if (e.target === d) done(); });
+    setTimeout(done, 3200);
+  }
+  splash();
   render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
   window.__TITI = { version: VERSION, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits };
