@@ -1,7 +1,7 @@
 /* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
 'use strict';
 (function () {
-  var VERSION = 'v1.4.1';
+  var VERSION = 'v1.4.2';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -206,6 +206,7 @@
 
   // ---------- icons ----------
   var I = {
+    clear: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     pencil: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
     back: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
@@ -282,7 +283,7 @@
     }
     h += viewHome();
     var q = U.query.trim();
-    h += '<main><div class="search"><label class="box">' + I.search + '<input id="q" type="search" enterkeyhint="search" placeholder="Search any item..." aria-label="Search any item" value="' + esc(U.query) + '" autocomplete="off" autocapitalize="off"></label>' +
+    h += '<main><div class="search"><label class="box">' + I.search + '<input id="q" type="search" enterkeyhint="search" placeholder="Search any item..." aria-label="Search any item" value="' + esc(U.query) + '" autocomplete="off" autocapitalize="off">' + (U.query ? '<button type="button" class="clr" data-act="clearq" aria-label="Clear search"><span>' + I.clear + '</span></button>' : '') + '</label>' +
       '<button class="rbtn" data-act="add" aria-label="' + (q ? 'Add new item' : 'Add section') + '" style="box-shadow:var(--shadow)">' + I.plus + '</button>' +
       '<button class="rbtn' + (U.editing ? ' on' : '') + '" data-act="edit" aria-pressed="' + U.editing + '" aria-label="' + (U.editing ? 'Finish editing' : 'Edit') + '" style="box-shadow:var(--shadow)">' + I.pencil + '</button></div>';
     if (q) {
@@ -371,7 +372,7 @@
     var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="' + title + '"><div class="top"><span class="serif tt">' + title + '</span><button data-act="closesheet">Cancel</button></div>';
     h += '<div class="prev"><span class="big" id="bigpic">' + pic(cur) + '</span><label class="fld">Name<input id="sname" value="' + esc(sh.name) + '" maxlength="60" placeholder="' + (isItem ? 'e.g. Tomatoes' : 'e.g. Snacks') + '" autocomplete="off"></label></div>';
     h += '<div id="sugg">' + suggHtml(sh) + '</div>';
-    h += '<div class="lbl"><span>All pictures</span><span id="pichint">' + hint + '</span></div><label class="fld" style="margin-top:6px"><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search pictures</span><input id="psearch" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search pictures, e.g. snack, baby" autocomplete="off" autocapitalize="off"></label><div class="pgrid" id="pgrid">' + gridHtml(sh) + '</div>';
+    h += '<div class="lbl"><span>All pictures</span><span id="pichint">' + hint + '</span></div><label class="fld" style="margin-top:6px"><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search pictures</span><input id="psearch" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search pictures, e.g. snack, baby" autocomplete="off" autocapitalize="off"><button type="button" class="clr" id="pclr" data-act="clearpq" aria-label="Clear picture search"' + (sh.pq ? '' : ' hidden') + '><span>' + I.clear + '</span></button></label><div class="pgrid" id="pgrid">' + gridHtml(sh) + '</div>';
     if (isItem) {
       h += '<div id="unitsblk">' + unitsBlock(sh) + '</div>';
       h += '<label class="fld">Note (optional)<input id="salt" value="' + esc(sh.alt) + '" maxlength="80" placeholder="e.g. or blueberries"></label>';
@@ -386,8 +387,8 @@
   }
   var TABS = [['plan', 'Plan', 'home'], ['shop', 'Shop', 'cart'], ['meals', 'Meals', 'meals'], ['history', 'History', 'hist']];
   function render() {
-    var keepQ = document.activeElement && document.activeElement.id === 'q';
-    var pos = keepQ ? document.activeElement.selectionStart : 0;
+    var keepQ = (document.activeElement && document.activeElement.id === 'q') || U.focusQ;
+    var pos = keepQ && !U.focusQ ? document.activeElement.selectionStart : 0; U.focusQ = false;
     var body = U.tab === 'plan' ? viewPlan() : U.tab === 'shop' ? viewShop() : U.tab === 'meals' ? viewMeals() : viewHistory();
     var left = selIds().filter(function (c) { return !S.picked[c.id]; }).length;
     var nav = '<nav aria-label="Main">' + TABS.map(function (t) {
@@ -395,6 +396,7 @@
       return '<button data-act="tab" data-tab="' + t[0] + '"' + (U.tab === t[0] ? ' aria-current="page"' : '') + (badge ? ' aria-label="Shop, ' + left + ' to buy"' : '') + '><span class="ico">' + I[t[2]] + badge + '</span><span>' + t[1] + '</span><i></i></button>';
     }).join('') + '</nav>';
     app.innerHTML = body + nav + (U.flash ? '<div class="flash" role="status">' + esc(U.flash) + '</div>' : '') + viewSheet();
+    if (U.focusP) { U.focusP = false; var pi = document.getElementById('psearch'); if (pi) pi.focus(); }
     if (keepQ) { var q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }
   }
 
@@ -438,6 +440,8 @@
     index(); save(); say(sh.kind === 'section' ? 'Section deleted' : 'Item deleted'); U.sheet = null;
   }
   var ACT = {
+    clearq: function () { U.query = ''; U.focusQ = true; },
+    clearpq: function () { if (U.sheet) { U.sheet.pq = ''; U.focusP = true; } },
     tab: function (t) { U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
     back: function () { if (U.section) { U.section = null; U.editing = false; } },
     gohome: function () { U.tab = 'plan'; U.section = null; U.editing = false; },
@@ -518,7 +522,7 @@
       }
       var ub = document.getElementById('unitsblk'); if (ub && sh.kind === 'item') ub.innerHTML = unitsBlock(sh);
       var b = document.getElementById('savebtn'); if (b) b.disabled = !sh.name.trim();
-    } else if (t.id === 'psearch' && U.sheet) { U.sheet.pq = t.value; var g = document.getElementById('pgrid'); if (g) g.innerHTML = gridHtml(U.sheet); }
+    } else if (t.id === 'psearch' && U.sheet) { U.sheet.pq = t.value; var pc = document.getElementById('pclr'); if (pc) pc.hidden = !t.value; var g = document.getElementById('pgrid'); if (g) g.innerHTML = gridHtml(U.sheet); }
     else if (t.id === 'salt' && U.sheet) U.sheet.alt = t.value;
   });
   // Picture files that fail to load fall back to an emoji (the only place emoji are used).

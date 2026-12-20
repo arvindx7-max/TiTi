@@ -151,3 +151,12 @@ nav button[aria-current=page] i{background:var(--accent)}
 .unmbtn{display:block;margin:14px auto 4px;min-height:44px;padding:0 16px;border:0;background:none;color:var(--accentText);font-size:15px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .unlist{width:100%;box-sizing:border-box;border:1.5px solid var(--border);border-radius:14px;background:var(--card);color:var(--text);font:inherit;font-size:16px;padding:10px 12px;margin-bottom:10px;resize:none}
 .del[disabled],.primary[disabled]{opacity:.4}
+
+.search input::-webkit-search-cancel-button,.fld input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+.clr{flex:none;width:44px;height:44px;margin:0 -12px 0 0;border:0;background:transparent;display:flex;align-items:center;justify-content:center;color:var(--text2)}
+.clr span{width:24px;height:24px;border-radius:12px;background:var(--roundBtn);display:flex;align-items:center;justify-content:center}
+.clr svg{pointer-events:none}
+.clr[hidden]{display:none}
+.fld{position:relative}
+.fld .clr{position:absolute;right:0;bottom:2px;margin:0}
+.fld input[type=search]{padding-right:44px}
