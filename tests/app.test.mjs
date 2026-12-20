@@ -197,6 +197,37 @@ for (const kind of kinds) {
           await page.locator('[data-act="back"]').click();
         });
 
+        await t.test('v1.4: German word endings, section guess, list of names without a match', async () => {
+          const r = await page.evaluate(() => { const T = window.__TITI; return { a: T.autoPic('Vollmilch'), b: T.autoPic('Haferflocken Bio'), c: T.autoPic('Schweinefleisch'), c2: T.autoPic('Schwein'), d: T.autoPic('Weizenmehl'), e: T.autoUnits('Vollmilch', 'other'), f: T.autoPic('Test Item Beta'), g: T.autoPic('Hafermilch'), h: T.autoPic('Basmati Reis'), s: T.guessSec('Vollmilch'), s2: T.guessSec('Test Item Beta') }; });
+          assert.equal(r.a, 'milk'); assert.equal(r.b, 'oats'); assert.equal(r.c, ''); assert.equal(r.c2, '');
+          assert.equal(r.d, 'all-purpose-flour'); assert.deepEqual(r.e, ['pc']); assert.equal(r.f, '');
+          assert.equal(r.g, 'plant-milk'); assert.equal(r.h, 'rice'); assert.equal(r.s, 'dairy'); assert.equal(r.s2, '');
+          // a new item typed in the search gets a guessed section and unit
+          await page.locator('nav button', { hasText: 'Plan' }).click();
+          await page.fill('#q', 'Vollmilch');
+          await page.locator('[data-act="addnew"]').click();
+          assert.equal(await page.locator('#ssec').inputValue(), 'dairy');
+          assert.match(await page.locator('#sechint').textContent(), /guessed from the name/);
+          assert.equal(await page.locator('#unitsblk [data-u="pc"]').getAttribute('aria-pressed'), 'true');
+          await page.fill('#sname', 'Test Item Beta');
+          assert.doesNotMatch(await page.locator('#sechint').textContent(), /guessed/);
+          await page.click('[data-act="savesheet"]');
+          // names without a match are collected on the device and can be copied or cleared
+          const btn = page.locator('[data-act="openun"]');
+          assert.match(await btn.textContent(), /Names I couldn't match \(3\)/);
+          assert.ok((await btn.boundingBox()).height >= 44);
+          await btn.click();
+          const list = await page.locator('#unlist').inputValue();
+          for (const n of ['Test Item Alpha', 'Test Item Beta', 'Test Section Beta (section)']) assert.ok(list.includes(n), n);
+          await page.locator('[data-act="copyun"]').click();
+          await page.locator('.flash', { hasText: /List copied|Could not copy/ }).waitFor({ timeout: 3000 });
+          await page.locator('[data-act="clearun"]').click();
+          assert.match(await page.locator('[data-act="clearun"]').textContent(), /Tap again to clear 3 items/);
+          await page.locator('[data-act="clearun"]').click();
+          assert.equal(await page.locator('[data-act="openun"]').count(), 0);
+          assert.equal(await page.evaluate(() => window.__TITI.state().unmatched.length), 0);
+        });
+
         await t.test('no double-tap zoom, Shop tab badge counts items still to buy', async () => {
           assert.equal(await page.evaluate(() => getComputedStyle(document.body).touchAction), 'manipulation');
           await page.locator('nav button', { hasText: 'Plan' }).click();
