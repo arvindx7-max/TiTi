@@ -143,3 +143,6 @@ nav button[aria-current=page] i{background:var(--accent)}
 .navbadge{position:absolute;top:-7px;left:60%;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--accent);color:var(--onAccent);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1;border:2px solid var(--navBg);box-sizing:content-box}
 .pgrid.sugg{grid-template-columns:repeat(6,minmax(0,1fr));max-height:none}
 #psearch{height:44px}
+
+.ebtn.rm{margin-left:4px}.ebtn.rm.armed{width:auto;min-width:44px;padding:0 14px;font-size:14px;font-weight:700;background:var(--danger);color:var(--bg)}
+.mcard .primary.undo{background:var(--soft);color:var(--accentText);border:1px solid var(--border)}.mcard .primary.undo.armed{background:var(--danger);color:var(--bg);border-color:transparent}
