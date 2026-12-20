@@ -146,3 +146,7 @@ nav button[aria-current=page] i{background:var(--accent)}
 
 .menu button.rmi{color:var(--danger)}.menu button[disabled]{opacity:.4}.primary.dangerbtn{background:var(--danger);color:var(--bg)}
 .mcard .primary.undo{background:var(--soft);color:var(--accentText);border:1px solid var(--border)}.mcard .primary.undo.armed{background:var(--danger);color:var(--bg);border-color:transparent}
+
+.unmbtn{display:block;margin:14px auto 4px;min-height:44px;padding:0 16px;border:0;background:none;color:var(--accentText);font-size:15px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.unlist{width:100%;box-sizing:border-box;border:1.5px solid var(--border);border-radius:14px;background:var(--card);color:var(--text);font:inherit;font-size:16px;padding:10px 12px;margin-bottom:10px;resize:none}
+.del[disabled],.primary[disabled]{opacity:.4}

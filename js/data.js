@@ -135,6 +135,18 @@ var PIC_WORDS = [
   ['bin-liners', 'bin_liner trash_bag müllbeutel'], ['toothpaste', 'toothpaste zahnpasta'], ['ready-meal', 'ready_meal ready_to_eat fertiggericht'], ['pizza', 'pizza'], ['burger', 'burger'], ['egg-puff', 'egg_puff'],
   ['taco', 'taco'], ['burrito', 'burrito']
 ];
+// v1.4: more neutral English and German words for pictures that already exist (checked after the list above).
+PIC_WORDS.push.apply(PIC_WORDS, [
+  ['milk', 'vollmilch frischmilch buttermilch hmilch'], ['eggs', 'ei eggs'], ['butter', 'margarine'], ['yogurt', 'skyr'],
+  ['cheddar', 'kaese gouda emmentaler edam feta brie camembert'], ['cream', 'schlagsahne kochsahne'],
+  ['oranges', 'mandarine mandarin clementine satsuma tangerine apfelsine'], ['capsicum', 'peperoni paprikaschote'],
+  ['lettuce', 'eisbergsalat feldsalat rucola rocket arugula'], ['onions', 'shallot schalotte red_onion rote_zwiebel'], ['corn', 'sweetcorn maiskolben'],
+  ['rice', 'basmati jasmine risotto'], ['penne', 'fusilli macaroni makkaroni tagliatelle lasagne farfalle rigatoni'],
+  ['sunflower-oil', 'rapsoel sonnenblumenoel speiseoel'], ['jam', 'konfituere fruchtaufstrich'], ['cereal', 'cornflakes'], ['oats', 'oatmeal'],
+  ['coffee', 'espresso kaffeebohnen'], ['tea', 'teebeutel kraeutertee green_tea black_tea'], ['chicken', 'haehnchenbrust chicken_breast poulet'],
+  ['sausages', 'wuerstchen bratwurst'], ['minced-beef', 'beef rindfleisch rinderhack'],
+  ['dish-soap', 'spuelmaschinentabs dishwasher_tablets geschirrspueler'], ['sponges', 'reiniger putzmittel cleaner'], ['bin-liners', 'muellsack muellsaecke']
+]);
 // Words that name a whole section: used when a new section is typed, so it gets that section's picture.
 var SEC_WORDS = [
   ['tomatoes', 'vegetable vegetables veggie veggies veg gemuese greens salad'], ['apples', 'fruit fruits obst berries'], ['milk', 'dairy molkerei eggs cheese'], ['chicken', 'meat fish seafood fleisch poultry'],

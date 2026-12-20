@@ -1,7 +1,7 @@
 /* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
 'use strict';
 (function () {
-  var VERSION = 'v1.3';
+  var VERSION = 'v1.4';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -14,6 +14,18 @@
     var re = new RegExp('(^|[^a-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (w.length <= 3 ? '(s|es)?($|[^a-z])' : ''));
     return re.test(n);
   }
+  // German compound words: the last part names the thing (Vollmilch = milk). Needs 4+ letters; a few false friends are skipped.
+  var NO_SPLIT = ['schwein', 'schweine'];
+  function compoundWord(n, w) {
+    w = norm(w);
+    if (w.length < 4 || /[^a-z]/.test(w)) return false;
+    var ts = n.split(/[^a-z]+/);
+    for (var i = 0; i < ts.length; i++) {
+      var t = ts[i];
+      if (t.length > w.length && NO_SPLIT.indexOf(t) === -1 && (t.slice(-w.length) === w || t.slice(-w.length - 1, -1) === w)) return true;
+    }
+    return false;
+  }
   function autoPic(name) {
     var n = norm(name);
     if (!n) return '';
@@ -21,7 +33,9 @@
       var ws = PIC_WORDS[i][1].split(' ');
       for (var j = 0; j < ws.length; j++) if (hasWord(n, ws[j])) return PIC_WORDS[i][0];
     }
-    return '';
+    var best = '', bl = 0;
+    PIC_WORDS.forEach(function (e) { e[1].split(' ').forEach(function (w) { var wn = norm(w); if (wn.length > bl && compoundWord(n, wn)) { best = e[0]; bl = wn.length; } }); });
+    return best;
   }
   // Section words map straight to a picture id.
   function autoSecPic(name) {
@@ -70,6 +84,24 @@
     var good = order.filter(function (p) { return p.indexOf('generic-') !== 0; });
     return good.slice(0, 6);
   }
+  // The section where the catalogue keeps the closest known item (used to pre-select the section for a new item).
+  function guessSec(name) {
+    var p = autoPic(name) || suggest(name, false)[0];
+    if (!p) return '';
+    var cnt = {}, best = '';
+    S.items.forEach(function (c) { if (secBy[c.sec] && picOfItemStored(c) === p) { cnt[c.sec] = (cnt[c.sec] || 0) + 1; if (!best || cnt[c.sec] > cnt[best]) best = c.sec; } });
+    return best;
+  }
+  // Names that found no picture or word match are kept on this device so the list can be copied and shared privately.
+  function noteUnmatched(name, isSec) {
+    if (autoPic(name) || (isSec && autoSecPic(name))) return;
+    var k = norm(name);
+    S.unmatched = S.unmatched || [];
+    if (S.unmatched.some(function (x) { return norm(x.n) === k && !!x.s === !!isSec; })) return;
+    S.unmatched.push({ n: name, s: isSec ? 1 : 0 });
+    if (S.unmatched.length > 100) S.unmatched.shift();
+  }
+  function unmatchedText() { return (S.unmatched || []).map(function (x) { return x.n + (x.s ? ' (section)' : ''); }).join('\n'); }
   function picOfItemStored(c) { return c.pic || autoPic(c.name) || 'generic-basket'; }
   // The picture the sheet shows and saves: chosen, exact name match, loose suggestion, then the section's picture.
   function sheetPic(sh) {
@@ -108,6 +140,9 @@
   function autoUnits(name, sec) {
     var n = norm(name);
     for (var i = 0; i < UNIT_RULES.length; i++) for (var j = 0; j < UNIT_RULES[i][0].length; j++) if (n && hasWord(n, UNIT_RULES[i][0][j])) return UNIT_RULES[i][1].slice();
+    var bu = null, ul = 0;
+    UNIT_RULES.forEach(function (r) { r[0].forEach(function (w) { var wn = norm(w); if (n && wn.length > ul && compoundWord(n, wn)) { bu = r[1]; ul = wn.length; } }); });
+    if (bu) return bu.slice();
     return (SEC_UNITS[sec] || ['pc']).slice();
   }
   function unitsFor(c) { return (c.units && c.units.length) ? c.units : autoUnits(c.name, c.sec); }
@@ -131,7 +166,7 @@
   function fresh() {
     return { v: 1, secs: SECTIONS.map(function (s) { return { id: s[0], name: s[1], pic: s[2] }; }),
       items: ITEMS.map(function (r) { return { id: r[0], name: r[1], sec: r[2], alt: r[3], alias: r[4], pic: r[0] }; }),
-      sel: {}, picked: {}, history: [], mode: { pizza: 'ready', burger: 'ready' }, mealAdded: {} };
+      sel: {}, picked: {}, history: [], mode: { pizza: 'ready', burger: 'ready' }, mealAdded: {}, unmatched: [] };
   }
   // New built-in sections and items (added in later versions) are merged into saved data once; deleted or edited ones are never touched.
   function mergeCatalogue(s) {
@@ -159,7 +194,7 @@
     try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
     if (!s || !s.secs || !s.items) s = fresh();
     mergeCatalogue(s);
-    s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' }; s.mealAdded = s.mealAdded || {};
+    s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' }; s.mealAdded = s.mealAdded || {}; s.unmatched = s.unmatched || [];
     return s;
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked: keep working in memory */ } }
@@ -264,8 +299,9 @@
     h += '<div class="grid">' + S.secs.map(function (s, i) {
       var items = secItems(s.id), on = items.filter(function (c) { return S.sel[c.id]; }).length;
       return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span class="tx"><span class="nm">' + esc(s.name) + '</span><span class="ct">' + items.length + (items.length === 1 ? ' item' : ' items') + (on ? '<span class="on">' + on + ' this week</span>' : '') + '</span></span>' + (U.editing ? I.pencil : '') + '</button>';
-    }).join('') + '</div></main>';
-    return h;
+    }).join('') + '</div>';
+    if (!U.editing && S.unmatched && S.unmatched.length) h += '<button class="unmbtn" data-act="openun">Names I couldn\'t match (' + S.unmatched.length + ')</button>';
+    return h + '</main>';
   }
   function viewShop() {
     var all = selIds(), st = weekStats(), h = viewPageHead('Shopping List', { sub: all.length ? all.length + ' items this week' : '' }).replace('data-act="back"', 'data-act="gohome"');
@@ -314,9 +350,21 @@
     });
     return h + '</main>';
   }
+  function unitsBlock(sh) {
+    var al = sh.units && sh.units.length ? sh.units : autoUnits(sh.name, sh.sec);
+    return '<div class="lbl"><span>Sold as</span><span>' + (sh.units && sh.units.length ? 'Chosen by you' : 'Suggested from the name') + '</span></div><div class="chips" role="group" aria-label="Sold as">' + ALL_UNITS.map(function (u) { return '<button data-act="unit" data-u="' + u + '" aria-pressed="' + (al.indexOf(u) !== -1) + '">' + UNIT_NAME[u] + '</button>'; }).join('') + '</div>';
+  }
   function viewSheet() {
     if (U.confirmRm) { var n = selIds().filter(function (c) { return S.picked[c.id]; }).length; return '<button class="scrim" data-act="rmcancel" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Remove ticked items"><div class="top"><span class="serif tt">Remove ' + n + (n === 1 ? ' item' : ' items') + '?</span><button data-act="rmcancel">Cancel</button></div><p style="margin:4px 0 0;color:var(--text2);font-size:16px;line-height:1.4">They come off this week\'s list. They are not logged to History and stay in the catalogue.</p><button class="primary dangerbtn" data-act="rmconfirm">Remove ' + n + (n === 1 ? ' item' : ' items') + '</button></div>'; }
     var sh = U.sheet; if (!sh) return '';
+    if (sh.kind === 'unmatched') {
+      var un = S.unmatched || [];
+      return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Names I could not match"><div class="top"><span class="serif tt">Names I couldn\'t match</span><button data-act="closesheet">Close</button></div>' +
+        '<p style="margin:4px 0 8px;color:var(--text2);font-size:16px;line-height:1.4">These new names found no picture or word. They stay on this device. Copy the list and share it in your private chat so more pictures and words can be added.</p>' +
+        '<textarea id="unlist" class="unlist" readonly rows="6" aria-label="Names without a match">' + esc(unmatchedText()) + '</textarea>' +
+        '<button class="primary" data-act="copyun"' + (un.length ? '' : ' disabled') + '>Copy list</button>' +
+        '<button class="del' + (sh.confirm ? ' arm' : '') + '" data-act="clearun"' + (un.length ? '' : ' disabled') + '>' + (sh.confirm ? 'Tap again to clear ' + countWord(un.length) : 'Clear list (' + un.length + ')') + '</button></div>';
+    }
     var isItem = sh.kind === 'item', cur = sheetPic(sh);
     var title = (sh.id ? 'Edit ' : 'New ') + (isItem ? 'item' : 'section');
     var hint = sheetHint(sh);
@@ -325,10 +373,9 @@
     h += '<div id="sugg">' + suggHtml(sh) + '</div>';
     h += '<div class="lbl"><span>All pictures</span><span id="pichint">' + hint + '</span></div><label class="fld" style="margin-top:6px"><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search pictures</span><input id="psearch" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search pictures, e.g. snack, baby" autocomplete="off" autocapitalize="off"></label><div class="pgrid" id="pgrid">' + gridHtml(sh) + '</div>';
     if (isItem) {
-      var al = sh.units && sh.units.length ? sh.units : autoUnits(sh.name, sh.sec);
-      h += '<div class="lbl"><span>Sold as</span><span>' + (sh.units && sh.units.length ? 'Chosen by you' : 'Suggested from the name') + '</span></div><div class="chips" role="group" aria-label="Sold as">' + ALL_UNITS.map(function (u) { return '<button data-act="unit" data-u="' + u + '" aria-pressed="' + (al.indexOf(u) !== -1) + '">' + UNIT_NAME[u] + '</button>'; }).join('') + '</div>';
+      h += '<div id="unitsblk">' + unitsBlock(sh) + '</div>';
       h += '<label class="fld">Note (optional)<input id="salt" value="' + esc(sh.alt) + '" maxlength="80" placeholder="e.g. or blueberries"></label>';
-      h += '<label class="fld">Section<select id="ssec">' + S.secs.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === sh.sec ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select></label>';
+      h += '<label class="fld"><span id="sechint">Section' + (sh.secGuess ? ' · guessed from the name' : '') + '</span><select id="ssec">' + S.secs.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === sh.sec ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select></label>';
     }
     h += '<button class="primary" data-act="savesheet" id="savebtn"' + (sh.name.trim() ? '' : ' disabled') + '>' + (sh.id ? 'Save changes' : 'Add ' + (isItem ? 'item' : 'section')) + '</button>';
     if (sh.id) {
@@ -365,18 +412,19 @@
   }
   function openItemSheet(c) {
     var def = U.section || (secBy.other ? 'other' : S.secs[0] && S.secs[0].id);
-    U.sheet = c ? { kind: 'item', id: c.id, name: c.name, alt: c.alt || '', sec: c.sec, pic: c.auto ? '' : (c.pic || ''), units: c.units || null, confirm: false } : { kind: 'item', id: null, name: U.query.trim(), alt: '', sec: def, pic: '', units: null, confirm: false };
+    U.sheet = c ? { kind: 'item', id: c.id, name: c.name, alt: c.alt || '', sec: c.sec, pic: c.auto ? '' : (c.pic || ''), units: c.units || null, confirm: false } : { kind: 'item', id: null, name: U.query.trim(), alt: '', sec: def, pic: '', units: null, confirm: false, secAuto: !U.section };
+    if (!c && U.sheet.secAuto) { var g = guessSec(U.sheet.name); if (g) { U.sheet.sec = g; U.sheet.secGuess = true; } }
   }
   function openSecSheet(s) { U.sheet = s ? { kind: 'section', id: s.id, name: s.name, pic: s.auto ? '' : (s.pic || ''), confirm: false } : { kind: 'section', id: null, name: '', pic: '', confirm: false }; }
   function saveSheet() {
     var sh = U.sheet, name = sh.name.trim(); if (!name) return;
     if (sh.kind === 'section') {
       if (sh.id) { var s = secBy[sh.id]; s.name = name; s.pic = sheetPic(sh); s.auto = !sh.pic; }
-      else { S.secs.push({ id: uid('s'), name: name, pic: sheetPic(sh), auto: !sh.pic }); }
+      else { S.secs.push({ id: uid('s'), name: name, pic: sheetPic(sh), auto: !sh.pic }); noteUnmatched(name, true); }
     } else {
       var rec = { name: name, sec: sh.sec, alt: sh.alt.trim(), pic: sheetPic(sh), auto: !sh.pic, units: sh.units && sh.units.length ? sh.units : undefined };
       if (sh.id) { Object.assign(itemBy[sh.id], rec); if (!rec.units) delete itemBy[sh.id].units; var cs = S.sel[sh.id]; if (cs && unitsFor(itemBy[sh.id]).indexOf(cs.u) === -1) { var d = smartDefault(itemBy[sh.id]); S.sel[sh.id] = { q: d.q, u: d.u }; } }
-      else { rec.id = uid('i'); rec.alias = ''; S.items.push(rec); if (U.query) U.query = ''; }
+      else { rec.id = uid('i'); rec.alias = ''; S.items.push(rec); noteUnmatched(name, false); if (U.query) U.query = ''; }
     }
     index(); save(); U.sheet = null; say('Saved');
   }
@@ -425,6 +473,13 @@
       if (owned.length) S.mealAdded[m.id] = owned; save(); U.tab = 'shop'; U.editing = false; say(n ? n + ' items added to Shop' : 'Everything is already on the list');
     },
     closesheet: function () { U.sheet = null; },
+    openun: function () { U.sheet = { kind: 'unmatched', confirm: false }; },
+    copyun: function () {
+      var txt = unmatchedText();
+      var ok = function () { say('List copied'); render(); }, no = function () { say('Could not copy: press and hold the list to copy it'); render(); };
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, no); else no(); } catch (e) { no(); }
+    },
+    clearun: function () { var sh = U.sheet; if (!sh.confirm) { sh.confirm = true; return; } S.unmatched = []; save(); U.sheet = null; say('List cleared'); },
     setpic: function (t) { U.sheet.pic = U.sheet.pic === t.dataset.pic ? '' : t.dataset.pic; },
     unit: function (t) {
       var sh = U.sheet, cur = sh.units && sh.units.length ? sh.units.slice() : autoUnits(sh.name, sh.sec), u = t.dataset.u, i = cur.indexOf(u);
@@ -445,7 +500,7 @@
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t.dataset.qty) { var p = t.value.split('|'); S.sel[t.dataset.qty] = { q: parseFloat(p[0]), u: p[1] }; save(); render(); }
-    else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; render(); }
+    else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; U.sheet.secAuto = false; U.sheet.secGuess = false; render(); }
   });
   app.addEventListener('input', function (e) {
     var t = e.target;
@@ -456,6 +511,12 @@
       var big = document.getElementById('bigpic'); if (big) big.innerHTML = pic(sheetPic(sh));
       var hint = document.getElementById('pichint'); if (hint) hint.textContent = sheetHint(sh);
       var sg = document.getElementById('sugg'); if (sg) sg.innerHTML = suggHtml(sh);
+      if (sh.kind === 'item' && !sh.id && sh.secAuto) {
+        var g = guessSec(sh.name); sh.secGuess = !!g; if (g) sh.sec = g;
+        var se = document.getElementById('ssec'); if (se) se.value = sh.sec;
+        var sc = document.getElementById('sechint'); if (sc) sc.textContent = 'Section' + (sh.secGuess ? ' · guessed from the name' : '');
+      }
+      var ub = document.getElementById('unitsblk'); if (ub && sh.kind === 'item') ub.innerHTML = unitsBlock(sh);
       var b = document.getElementById('savebtn'); if (b) b.disabled = !sh.name.trim();
     } else if (t.id === 'psearch' && U.sheet) { U.sheet.pq = t.value; var g = document.getElementById('pgrid'); if (g) g.innerHTML = gridHtml(U.sheet); }
     else if (t.id === 'salt' && U.sheet) U.sheet.alt = t.value;
@@ -482,5 +543,5 @@
   splash();
   render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
-  window.__TITI = { version: VERSION, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits };
+  window.__TITI = { version: VERSION, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec };
 })();
