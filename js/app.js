@@ -1,0 +1,354 @@
+/* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
+'use strict';
+(function () {
+  var VERSION = 'v1';
+  var KEY = 'titi-v1';
+  var app = document.getElementById('app');
+  var secBy = {}, itemBy = {};
+
+  // ---------- helpers ----------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function norm(s) { return String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/é/g, 'e').trim(); }
+  function hasWord(n, w) {
+    w = norm(w.replace(/_/g, ' '));
+    var re = new RegExp('(^|[^a-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (w.length <= 3 ? '(s|es)?($|[^a-z])' : ''));
+    return re.test(n);
+  }
+  function autoPic(name) {
+    var n = norm(name);
+    if (!n) return '';
+    for (var i = 0; i < PIC_WORDS.length; i++) {
+      var ws = PIC_WORDS[i][1].split(' ');
+      for (var j = 0; j < ws.length; j++) if (hasWord(n, ws[j])) return PIC_WORDS[i][0];
+    }
+    return '';
+  }
+  function autoSecPic(name) { var m = matchSec(name); return m ? secPicOf(m) : ''; }
+  function matchSec(name) {
+    var n = norm(name);
+    for (var i = 0; i < SEC_WORDS.length; i++) { var ws = SEC_WORDS[i][1].split(' '); for (var j = 0; j < ws.length; j++) if (n && hasWord(n, ws[j])) return SEC_WORDS[i][0]; }
+    return '';
+  }
+  function secPicOf(id) { var s = secBy[id]; if (s && s.pic) return s.pic; for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i][0] === id) return SECTIONS[i][2]; return 'generic-basket'; }
+  function picOfItem(c) { return c.pic || autoPic(c.name) || secPicOf(c.sec) || 'generic-basket'; }
+  function picOfSec(s) { return s.pic || autoPic(s.name) || autoSecPic(s.name) || 'generic-basket'; }
+  function pic(id) { return '<span class="pic" aria-hidden="true"><img src="img/' + esc(id) + '.webp" alt="" loading="lazy" decoding="async" data-pic="' + esc(id) + '"></span>'; }
+  var FALLBACK_EMOJI = '🛒'; // last fallback, shown only when a picture file cannot be loaded
+
+  // ---------- units ----------
+  function autoUnits(name, sec) {
+    var n = norm(name);
+    for (var i = 0; i < UNIT_RULES.length; i++) for (var j = 0; j < UNIT_RULES[i][0].length; j++) if (n && hasWord(n, UNIT_RULES[i][0][j])) return UNIT_RULES[i][1].slice();
+    return (SEC_UNITS[sec] || ['pc']).slice();
+  }
+  function unitsFor(c) { return (c.units && c.units.length) ? c.units : autoUnits(c.name, c.sec); }
+  function fmtQty(q, u) { return (Math.round(q * 10) / 10) + ' ' + u; }
+  function snap(q, u) { var st = STEPS[u], best = st[0]; st.forEach(function (x) { if (Math.abs(x - q) <= Math.abs(best - q)) best = x; }); return best; }
+  function smartDefault(c) {
+    var allowed = unitsFor(c), seen = [], h = S.history;
+    for (var i = 0; i < h.length && seen.length < 5; i++) {
+      h[i].items.forEach(function (x) { if (x[0] === c.name && seen.length < 5 && allowed.indexOf(x[3] || 'pc') !== -1) seen.push({ q: x[1], u: x[3] || 'pc' }); });
+    }
+    if (!seen.length) return { q: FIRST[allowed[0]], u: allowed[0] };
+    var count = {}; seen.forEach(function (e) { count[e.u] = (count[e.u] || 0) + 1; });
+    var unit = seen[0].u; Object.keys(count).forEach(function (u) { if (count[u] > count[unit]) unit = u; });
+    var qs = seen.filter(function (e) { return e.u === unit; }).map(function (e) { return e.q; });
+    return { q: snap(qs.reduce(function (a, b) { return a + b; }, 0) / qs.length, unit), u: unit };
+  }
+
+  // ---------- state ----------
+  var S = load();
+  var U = { tab: 'plan', section: null, query: '', editing: false, sheet: null, menu: false, flash: '', openDay: -1 };
+  function fresh() {
+    return { v: 1, secs: SECTIONS.map(function (s) { return { id: s[0], name: s[1], pic: s[2] }; }),
+      items: ITEMS.map(function (r) { return { id: r[0], name: r[1], sec: r[2], alt: r[3], alias: r[4], pic: r[0] }; }),
+      sel: {}, picked: {}, history: [], mode: { pizza: 'ready', burger: 'ready' } };
+  }
+  function load() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
+    if (!s || !s.secs || !s.items) s = fresh();
+    s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' };
+    return s;
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked: keep working in memory */ } }
+  function index() { secBy = {}; itemBy = {}; S.secs.forEach(function (s) { secBy[s.id] = s; }); S.items.forEach(function (c) { itemBy[c.id] = c; }); }
+  index();
+  function uid(p) { return p + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
+  var flashTimer = 0;
+  function say(t) { U.flash = t; clearTimeout(flashTimer); flashTimer = setTimeout(function () { U.flash = ''; render(); }, 2200); }
+
+  // ---------- icons ----------
+  var I = {
+    plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    pencil: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+    back: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+    search: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+    check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--onAccent)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    chev: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    right: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    cal: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--title)" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+    cart: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h10.8L21 7H6.2"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg>',
+    dots: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>',
+    home: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11L12 4l8.5 7v9h-5.5v-6h-6v6H3.5z"/></svg>',
+    meals: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10"/><path d="M17 3c-2 2-3 4.5-3 7h3v11"/></svg>',
+    hist: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+    leaf: '<svg class="leaf" viewBox="0 0 54 70" aria-hidden="true"><path d="M2 66C6 36 22 12 50 4c0 30-14 54-48 62z" fill="var(--leaf)" opacity=".55"/><path d="M4 64C14 44 28 26 46 10" fill="none" stroke="var(--leaf)" stroke-width="1.6" opacity=".8"/></svg>'
+  };
+  function ring(size, pct, text, sub) {
+    var r = size * 0.42, c = 2 * Math.PI * r, h = size / 2;
+    return '<span class="ring" style="width:' + size + 'px;height:' + size + 'px"><svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><circle cx="' + h + '" cy="' + h + '" r="' + r + '" fill="var(--ringFill)" stroke="var(--ringTrack)" stroke-width="6"/><circle cx="' + h + '" cy="' + h + '" r="' + r + '" fill="none" stroke="var(--ring)" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + (c * pct).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 ' + h + ' ' + h + ')"/></svg><span class="c"><span style="font-size:' + Math.round(size / 4) + 'px">' + esc(text) + '</span><small>' + esc(sub) + '</small></span></span>';
+  }
+
+  // ---------- derived ----------
+  function selIds() { return S.items.filter(function (c) { return S.sel[c.id]; }); }
+  function secItems(id) { return S.items.filter(function (c) { return c.sec === id; }); }
+  function qtyLabel(id) { var s = S.sel[id]; return s ? fmtQty(s.q, s.u) : ''; }
+  function setSel(c, on) { if (on) { if (!S.sel[c.id]) { var d = smartDefault(c); S.sel[c.id] = { q: d.q, u: d.u }; } } else { delete S.sel[c.id]; delete S.picked[c.id]; } }
+  function matches(c, q) { var n = norm(q); return norm(c.name).indexOf(n) !== -1 || norm(c.alias).indexOf(n) !== -1 || norm(c.alt).indexOf(n) !== -1; }
+  function tint(i) { var t = TINTS[i % TINTS.length]; return '--tbg:' + t[0] + ';--tb:' + t[1] + ';--tbgd:' + t[2] + ';--tbd:' + t[3]; }
+  function tintDark(i) { var t = TINTS[i % TINTS.length]; return t; }
+
+  // ---------- views ----------
+  function viewHome() {
+    return '<header class="homehead"><img src="icons/logo-mark.png" alt=""><div><div class="serif t">TiTi</div><div class="s">Plan · Shop · Enjoy</div></div><span class="saved">Saved on this device</span></header>';
+  }
+  function viewPageHead(title, opts) {
+    opts = opts || {};
+    return '<header class="pagehead"><div class="row"><button class="rbtn" style="color:var(--text)" data-act="back" aria-label="Back">' + I.back + '</button><h1 class="serif">' + esc(title) + '</h1>' +
+      (opts.tools ? '<div class="pair"><button class="rbtn" data-act="add" aria-label="' + esc(opts.addAria) + '">' + I.plus + '</button><button class="rbtn' + (U.editing ? ' on' : '') + '" data-act="edit" aria-pressed="' + U.editing + '" aria-label="' + (U.editing ? 'Finish editing' : 'Edit') + '">' + I.pencil + '</button></div>' : '<span class="spacer"></span>') +
+      '</div>' + (opts.sub ? '<span class="sub">' + esc(opts.sub) + '</span>' : '') + '</header>';
+  }
+  function rowItem(c, showSec) {
+    var on = !!S.sel[c.id], sub = c.alt || '';
+    if (showSec && secBy[c.sec]) sub = (sub ? sub + ' · ' : '') + secBy[c.sec].name;
+    var h = '<div class="irow' + (on ? ' on' : '') + '" data-row="' + esc(c.id) + '"><button class="chk" data-act="toggle" data-id="' + esc(c.id) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Remove ' : 'Add ') + esc(c.name) + (on ? ' from this week' : ' to this week') + '"><span>' + (on ? I.check : '') + '</span></button>' +
+      '<div class="tx"><div class="nm">' + esc(c.name) + '</div>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
+    if (U.editing) h += '<button class="ebtn" data-act="edititem" data-id="' + esc(c.id) + '" aria-label="Edit ' + esc(c.name) + '">' + I.pencil + '</button>';
+    else if (on) h += qtySelect(c);
+    return h + pic(picOfItem(c)) + '</div>';
+  }
+  function qtySelect(c) {
+    var s = S.sel[c.id], cur = s.q + '|' + s.u, found = false, groups = '';
+    unitsFor(c).forEach(function (u) {
+      var o = STEPS[u].map(function (q) { var v = q + '|' + u; if (v === cur) found = true; return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + fmtQty(q, u) + '</option>'; }).join('');
+      groups += '<optgroup label="' + UNIT_NAME[u] + '">' + o + '</optgroup>';
+    });
+    if (!found) groups = '<option value="' + esc(cur) + '" selected>' + esc(fmtQty(s.q, s.u)) + '</option>' + groups;
+    return '<label class="qty"><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Amount of ' + esc(c.name) + '</span><select data-qty="' + esc(c.id) + '" aria-label="Amount of ' + esc(c.name) + '">' + groups + '</select>' + I.chev + '</label>';
+  }
+  function weekStats() { var all = selIds(), done = all.filter(function (c) { return S.picked[c.id]; }).length; return { n: all.length, done: done }; }
+  function viewPlan() {
+    var h = '';
+    if (U.section) {
+      var sec = secBy[U.section];
+      if (!sec) { U.section = null; return viewPlan(); }
+      var rows = secItems(sec.id);
+      h += viewPageHead(sec.name, { tools: true, addAria: 'Add item to ' + sec.name, sub: rows.length + (rows.length === 1 ? ' item' : ' items') });
+      h += '<main>' + (U.editing ? '<div class="hint">Edit mode · tap the pencil on an item to rename it, change its picture, unit or section</div>' : '');
+      if (!rows.length) h += '<div class="empty">No items in this section yet. Tap + to add one.</div>';
+      h += '<div class="list">' + rows.map(function (c) { return rowItem(c, false); }).join('') + '</div></main>';
+      return h;
+    }
+    h += viewHome();
+    var q = U.query.trim();
+    h += '<main><div class="search"><label class="box">' + I.search + '<input id="q" type="search" enterkeyhint="search" placeholder="Search any item..." aria-label="Search any item" value="' + esc(U.query) + '" autocomplete="off" autocapitalize="off"></label>' +
+      '<button class="rbtn" data-act="add" aria-label="' + (q ? 'Add new item' : 'Add section') + '" style="box-shadow:var(--shadow)">' + I.plus + '</button>' +
+      '<button class="rbtn' + (U.editing ? ' on' : '') + '" data-act="edit" aria-pressed="' + U.editing + '" aria-label="' + (U.editing ? 'Finish editing' : 'Edit') + '" style="box-shadow:var(--shadow)">' + I.pencil + '</button></div>';
+    if (q) {
+      var res = S.items.filter(function (c) { return matches(c, q); });
+      if (!res.length) h += '<button class="add" data-act="addnew">+ Add “' + esc(q) + '” as a new item</button>';
+      else h += '<div class="list">' + res.map(function (c) { return rowItem(c, true); }).join('') + '</div>';
+      return h + '</main>';
+    }
+    var st = weekStats();
+    if (!U.editing) {
+      h += '<button class="week" data-act="openshop">' + I.leaf + '<span class="pillin">' + I.cal + '<span><span class="wt">This Week</span><span class="ws">' + (st.n ? st.n + ' items · ' + st.done + ' shopped' : 'Nothing planned yet') + '</span></span></span>' +
+        ring(76, st.n ? st.done / st.n : 0, st.n ? Math.round(100 * st.done / st.n) + '%' : '0%', st.done + '/' + st.n) + '<span style="color:var(--muted)">' + I.right + '</span></button>';
+    } else h += '<div class="hint">Edit mode · tap a section to rename it, change its picture or delete it</div>';
+    h += '<div class="grid">' + S.secs.map(function (s, i) {
+      var items = secItems(s.id), on = items.filter(function (c) { return S.sel[c.id]; }).length;
+      return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span class="tx"><span class="nm">' + esc(s.name) + '</span><span class="ct">' + items.length + (items.length === 1 ? ' item' : ' items') + (on ? '<span class="on">' + on + ' this week</span>' : '') + '</span></span>' + (U.editing ? I.pencil : '') + '</button>';
+    }).join('') + '</div></main>';
+    return h;
+  }
+  function viewShop() {
+    var all = selIds(), st = weekStats(), h = viewPageHead('Shopping List', { sub: all.length ? all.length + ' items this week' : '' }).replace('data-act="back"', 'data-act="gohome"');
+    h += '<main>';
+    if (!all.length) h += '<div class="empty">' + pic('generic-basket') + 'Nothing to buy yet. Choose items in Plan or add a meal, and they appear here.</div>';
+    else {
+      h += '<div class="prog">' + ring(92, st.n ? st.done / st.n : 0, st.done + '/' + st.n, 'shopped') + '<div class="r"><div class="l"><span>Items Shopped</span><span>' + (st.n - st.done) + ' left</span></div><div class="bar"><i style="width:' + (st.n ? 100 * st.done / st.n : 0) + '%"></i></div><button class="primary" data-act="mark"' + (st.done ? '' : ' disabled') + '>Mark as Shopped</button></div></div>';
+      S.secs.forEach(function (s) {
+        var rows = all.filter(function (c) { return c.sec === s.id; });
+        if (!rows.length) return;
+        h += '<div class="secl">' + esc(s.name) + '</div><div class="list" style="margin-top:6px">' + rows.map(function (c) {
+          var p = !!S.picked[c.id];
+          return '<button class="srow" data-act="pick" data-id="' + esc(c.id) + '" aria-pressed="' + p + '"><span class="cb">' + (p ? I.check : '') + '</span><span class="tx"><span class="nm">' + esc(c.name) + '<span class="q">' + esc(qtyLabel(c.id)) + '</span></span>' + (c.alt ? '<span class="sub" style="display:block">' + esc(c.alt) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>';
+        }).join('') + '</div>';
+      });
+    }
+    h += '</main><div class="shopbar">' + (U.menu ? '<div class="menu" role="menu"><button role="menuitem" data-act="selall">' + (all.length && st.done === all.length ? 'Clear all' : 'Select all') + '</button><button role="menuitem" data-act="mark">Mark as Shopped</button></div>' : '') +
+      '<button class="rbtn" data-act="buyagain" aria-label="Buy again from last trip"' + (S.history.length ? '' : ' disabled') + '>' + I.cart + '</button><button class="rbtn" data-act="menu" aria-label="More actions" aria-expanded="' + U.menu + '">' + I.dots + '</button></div>';
+    return h;
+  }
+  function modeOf(m) { return S.mode[m.id] || (m.modes.length ? m.modes[m.modes.length - 1].id : ''); }
+  function names(ids) { return ids.map(function (i) { return itemBy[i] ? itemBy[i].name : ''; }).filter(Boolean).join(', '); }
+  function viewMeals() {
+    var h = viewPageHead('Meals').replace('data-act="back"', 'data-act="gohome"') + '<main>';
+    MEALS.forEach(function (m) {
+      var md = m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null;
+      var ids = (md ? md.ids : []).concat(m.rest).filter(function (i) { return itemBy[i]; });
+      h += '<div class="mcard"><div class="h">' + pic(m.pic) + '<div><div class="serif n">' + esc(m.name) + '</div><div class="c">' + ids.length + ' items</div></div></div>';
+      if (m.modes.length) h += '<div class="seg" role="group" aria-label="' + esc(m.modeLabel) + '">' + m.modes.map(function (x) { return '<button data-act="mode" data-meal="' + m.id + '" data-mode="' + x.id + '" aria-pressed="' + (md.id === x.id) + '">' + esc(x.label) + '</button>'; }).join('') + '</div>';
+      h += '<div class="d">' + (md ? '<b>' + esc(md.title) + '</b>' + esc(names(md.ids)) : '') + '<b>' + (md ? 'Rest of the ingredients' : 'Ingredients') + '</b>' + esc(names(m.rest)) + '</div>';
+      h += '<button class="primary" data-act="addmeal" data-meal="' + m.id + '">Add ' + esc(m.name) + ' to Shop</button></div>';
+    });
+    return h + '</main>';
+  }
+  var DAYF = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
+  function viewHistory() {
+    var h = viewPageHead('History').replace('data-act="back"', 'data-act="gohome"') + '<main>';
+    if (!S.history.length) h += '<div class="empty">' + pic('generic-bag') + 'No trips yet. When you tap Mark as Shopped, the trip is saved here by date.</div>';
+    S.history.forEach(function (d, i) {
+      var dt = new Date(d.ts), open = U.openDay === i;
+      h += '<div class="hday"><button data-act="day" data-i="' + i + '" aria-expanded="' + open + '"><span class="badge"><span class="m">' + esc(dt.toLocaleDateString('en-GB', { month: 'short' })) + '</span><span class="dd">' + dt.getDate() + '</span></span><span class="tx"><span class="dt">' + esc(dt.toLocaleDateString('en-GB', DAYF)) + '</span><span class="strip">' + d.items.slice(0, 6).map(function (x) { return pic(x[2]); }).join('') + '</span></span>' + I.chev + '</button>';
+      if (open) h += '<div class="body">' + esc(d.items.map(function (x) { return x[0] + ' ' + fmtQty(x[1], x[3]); }).join(' · ')) + '<button class="primary" data-act="again" data-i="' + i + '">Buy again</button></div>';
+      h += '</div>';
+    });
+    return h + '</main>';
+  }
+  function viewSheet() {
+    var sh = U.sheet; if (!sh) return '';
+    var isItem = sh.kind === 'item', cur = sh.pic || (isItem ? (autoPic(sh.name) || secPicOf(sh.sec)) : (autoPic(sh.name) || autoSecPic(sh.name))) || 'generic-basket';
+    var title = (sh.id ? 'Edit ' : 'New ') + (isItem ? 'item' : 'section');
+    var hint = sh.pic ? 'Chosen by you' : (autoPic(sh.name) || (!isItem && autoSecPic(sh.name)) ? 'Matched from the name' : (isItem ? 'From the section' : 'Default'));
+    var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="' + title + '"><div class="top"><span class="serif tt">' + title + '</span><button data-act="closesheet">Cancel</button></div>';
+    h += '<div class="prev"><span class="big" id="bigpic">' + pic(cur) + '</span><label class="fld">Name<input id="sname" value="' + esc(sh.name) + '" maxlength="60" placeholder="' + (isItem ? 'e.g. Tomatoes' : 'e.g. Snacks') + '" autocomplete="off"></label></div>';
+    h += '<div class="lbl"><span>Picture</span><span id="pichint">' + hint + '</span></div><div class="pgrid">' + PIC_IDS.map(function (p) { return '<button data-act="setpic" data-pic="' + p + '" aria-pressed="' + (sh.pic === p) + '" aria-label="Picture ' + p.replace(/-/g, ' ') + '">' + pic(p) + '</button>'; }).join('') + '</div>';
+    if (isItem) {
+      var al = sh.units && sh.units.length ? sh.units : autoUnits(sh.name, sh.sec);
+      h += '<div class="lbl"><span>Sold as</span><span>' + (sh.units && sh.units.length ? 'Chosen by you' : 'Suggested from the name') + '</span></div><div class="chips" role="group" aria-label="Sold as">' + ALL_UNITS.map(function (u) { return '<button data-act="unit" data-u="' + u + '" aria-pressed="' + (al.indexOf(u) !== -1) + '">' + UNIT_NAME[u] + '</button>'; }).join('') + '</div>';
+      h += '<label class="fld">Note (optional)<input id="salt" value="' + esc(sh.alt) + '" maxlength="80" placeholder="e.g. or blueberries"></label>';
+      h += '<label class="fld">Section<select id="ssec">' + S.secs.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === sh.sec ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select></label>';
+    }
+    h += '<button class="primary" data-act="savesheet" id="savebtn"' + (sh.name.trim() ? '' : ' disabled') + '>' + (sh.id ? 'Save changes' : 'Add ' + (isItem ? 'item' : 'section')) + '</button>';
+    if (sh.id) {
+      var nm = sh.name || (isItem ? 'item' : 'section');
+      h += '<button class="del' + (sh.confirm ? ' arm' : '') + '" data-act="delsheet">' + (sh.confirm ? 'Tap again to delete “' + esc(nm) + '”' + (isItem ? '' : ' and its ' + secItems(sh.id).length + ' items') : 'Delete ' + (isItem ? 'item' : 'section') + ' “' + esc(nm) + '”') + '</button>';
+    }
+    return h + '</div>';
+  }
+  var TABS = [['plan', 'Plan', 'home'], ['shop', 'Shop', 'cart'], ['meals', 'Meals', 'meals'], ['history', 'History', 'hist']];
+  function render() {
+    var keepQ = document.activeElement && document.activeElement.id === 'q';
+    var pos = keepQ ? document.activeElement.selectionStart : 0;
+    var body = U.tab === 'plan' ? viewPlan() : U.tab === 'shop' ? viewShop() : U.tab === 'meals' ? viewMeals() : viewHistory();
+    var nav = '<nav aria-label="Main">' + TABS.map(function (t) { return '<button data-act="tab" data-tab="' + t[0] + '"' + (U.tab === t[0] ? ' aria-current="page"' : '') + '>' + I[t[2]] + '<span>' + t[1] + '</span><i></i></button>'; }).join('') + '</nav>';
+    app.innerHTML = body + nav + (U.flash ? '<div class="flash" role="status">' + esc(U.flash) + '</div>' : '') + viewSheet();
+    if (keepQ) { var q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }
+  }
+
+  // ---------- actions ----------
+  function shoppedFlow() {
+    var picked = selIds().filter(function (c) { return S.picked[c.id]; });
+    if (!picked.length) return;
+    S.history.unshift({ ts: Date.now(), items: picked.map(function (c) { return [c.name, S.sel[c.id].q, picOfItem(c), S.sel[c.id].u]; }) });
+    picked.forEach(function (c) { delete S.sel[c.id]; delete S.picked[c.id]; });
+    save(); say('Logged to History · ' + picked.length + ' items');
+  }
+  function addMany(ids) {
+    var n = 0; ids.forEach(function (i) { var c = itemBy[i]; if (c && !S.sel[c.id]) { setSel(c, true); n++; } });
+    return n;
+  }
+  function openItemSheet(c) {
+    var def = U.section || (secBy.other ? 'other' : S.secs[0] && S.secs[0].id);
+    U.sheet = c ? { kind: 'item', id: c.id, name: c.name, alt: c.alt || '', sec: c.sec, pic: c.pic || '', units: c.units || null, confirm: false } : { kind: 'item', id: null, name: U.query.trim(), alt: '', sec: def, pic: '', units: null, confirm: false };
+  }
+  function openSecSheet(s) { U.sheet = s ? { kind: 'section', id: s.id, name: s.name, pic: s.pic || '', confirm: false } : { kind: 'section', id: null, name: '', pic: '', confirm: false }; }
+  function saveSheet() {
+    var sh = U.sheet, name = sh.name.trim(); if (!name) return;
+    if (sh.kind === 'section') {
+      if (sh.id) { var s = secBy[sh.id]; s.name = name; s.pic = sh.pic || (autoPic(name) || autoSecPic(name) || s.pic || ''); }
+      else { S.secs.push({ id: uid('s'), name: name, pic: sh.pic || autoPic(name) || autoSecPic(name) || 'generic-basket' }); }
+    } else {
+      var rec = { name: name, sec: sh.sec, alt: sh.alt.trim(), pic: sh.pic || '', units: sh.units && sh.units.length ? sh.units : undefined };
+      if (sh.id) { Object.assign(itemBy[sh.id], rec); if (!rec.units) delete itemBy[sh.id].units; var cs = S.sel[sh.id]; if (cs && unitsFor(itemBy[sh.id]).indexOf(cs.u) === -1) { var d = smartDefault(itemBy[sh.id]); S.sel[sh.id] = { q: d.q, u: d.u }; } }
+      else { rec.id = uid('i'); rec.alias = ''; S.items.push(rec); if (U.query) U.query = ''; }
+    }
+    index(); save(); U.sheet = null; say('Saved');
+  }
+  function deleteSheet() {
+    var sh = U.sheet;
+    if (!sh.confirm) { sh.confirm = true; return; }
+    if (sh.kind === 'section') {
+      secItems(sh.id).forEach(function (c) { delete S.sel[c.id]; delete S.picked[c.id]; });
+      S.items = S.items.filter(function (c) { return c.sec !== sh.id; }); S.secs = S.secs.filter(function (s) { return s.id !== sh.id; });
+    } else { delete S.sel[sh.id]; delete S.picked[sh.id]; S.items = S.items.filter(function (c) { return c.id !== sh.id; }); }
+    index(); save(); say(sh.kind === 'section' ? 'Section deleted' : 'Item deleted'); U.sheet = null;
+  }
+  var ACT = {
+    tab: function (t) { U.tab = t.dataset.tab; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
+    back: function () { if (U.section) { U.section = null; U.editing = false; } },
+    gohome: function () { U.tab = 'plan'; U.section = null; },
+    add: function () { if (U.section) openItemSheet(null); else if (U.query.trim()) openItemSheet(null); else openSecSheet(null); },
+    addnew: function () { openItemSheet(null); },
+    edit: function () { U.editing = !U.editing; },
+    opensec: function (t) { var s = secBy[t.dataset.id]; if (U.editing) openSecSheet(s); else { U.section = s.id; } },
+    openshop: function () { U.tab = 'shop'; },
+    edititem: function (t) { openItemSheet(itemBy[t.dataset.id]); },
+    toggle: function (t) { var c = itemBy[t.dataset.id]; setSel(c, !S.sel[c.id]); save(); },
+    pick: function (t) { var id = t.dataset.id; if (S.picked[id]) delete S.picked[id]; else S.picked[id] = true; save(); },
+    menu: function () { U.menu = !U.menu; },
+    selall: function () { var all = selIds(), every = all.length && all.every(function (c) { return S.picked[c.id]; }); all.forEach(function (c) { if (every) delete S.picked[c.id]; else S.picked[c.id] = true; }); U.menu = false; save(); },
+    mark: function () { U.menu = false; shoppedFlow(); },
+    buyagain: function () { if (!S.history.length) return; var n = 0; S.history[0].items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); say(n ? 'Added ' + n + ' items from the last trip' : 'Those items are already on the list'); },
+    again: function (t) { var d = S.history[+t.dataset.i], n = 0; d.items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); U.tab = 'shop'; say(n ? 'Added ' + n + ' items to Shop' : 'Those items are already on the list'); },
+    day: function (t) { var i = +t.dataset.i; U.openDay = U.openDay === i ? -1 : i; },
+    mode: function (t) { S.mode[t.dataset.meal] = t.dataset.mode; save(); },
+    addmeal: function (t) {
+      var m = MEALS.filter(function (x) { return x.id === t.dataset.meal; })[0], md = m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null;
+      var n = addMany((md ? md.ids : []).concat(m.rest)); save(); U.tab = 'shop'; say(n ? n + ' items added to Shop' : 'Everything is already on the list');
+    },
+    closesheet: function () { U.sheet = null; },
+    setpic: function (t) { U.sheet.pic = U.sheet.pic === t.dataset.pic ? '' : t.dataset.pic; },
+    unit: function (t) {
+      var sh = U.sheet, cur = sh.units && sh.units.length ? sh.units.slice() : autoUnits(sh.name, sh.sec), u = t.dataset.u, i = cur.indexOf(u);
+      if (i === -1) cur.push(u); else if (cur.length > 1) cur.splice(i, 1);
+      sh.units = ALL_UNITS.filter(function (x) { return cur.indexOf(x) !== -1; });
+    },
+    savesheet: saveSheet,
+    delsheet: deleteSheet
+  };
+  app.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-act]'); if (!t || !app.contains(t)) return;
+    var f = ACT[t.dataset.act]; if (!f) return;
+    var scroller = app.querySelector('main'), top = scroller ? scroller.scrollTop : 0, sheetEl = app.querySelector('.sheet'), stop = sheetEl ? sheetEl.scrollTop : 0;
+    f(t); render();
+    var m2 = app.querySelector('main'); if (m2 && ['toggle', 'pick', 'mode', 'day', 'selall', 'unit', 'setpic', 'delsheet'].indexOf(t.dataset.act) !== -1) m2.scrollTop = top;
+    var s2 = app.querySelector('.sheet'); if (s2 && sheetEl) s2.scrollTop = stop;
+  });
+  app.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.dataset.qty) { var p = t.value.split('|'); S.sel[t.dataset.qty] = { q: parseFloat(p[0]), u: p[1] }; save(); render(); }
+    else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; render(); }
+  });
+  app.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t.id === 'q') { U.query = t.value; render(); }
+    else if (t.id === 'sname' && U.sheet) {
+      U.sheet.name = t.value;
+      var sh = U.sheet, cur = sh.pic || (sh.kind === 'item' ? (autoPic(sh.name) || secPicOf(sh.sec)) : (autoPic(sh.name) || autoSecPic(sh.name))) || 'generic-basket';
+      var big = document.getElementById('bigpic'); if (big) big.innerHTML = pic(cur);
+      var hint = document.getElementById('pichint'); if (hint) hint.textContent = sh.pic ? 'Chosen by you' : (autoPic(sh.name) || (sh.kind === 'section' && autoSecPic(sh.name)) ? 'Matched from the name' : (sh.kind === 'item' ? 'From the section' : 'Default'));
+      var b = document.getElementById('savebtn'); if (b) b.disabled = !sh.name.trim();
+    } else if (t.id === 'salt' && U.sheet) U.sheet.alt = t.value;
+  });
+  // Picture files that fail to load fall back to an emoji (the only place emoji are used).
+  document.addEventListener('error', function (e) {
+    var t = e.target; if (t && t.tagName === 'IMG' && t.dataset && t.dataset.pic) { var s = document.createElement('span'); s.className = 'emo'; s.textContent = FALLBACK_EMOJI; t.replaceWith(s); }
+  }, true);
+  window.addEventListener('pageshow', function () { /* nothing to refresh: data is local */ });
+  render();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
+  window.__TITI = { version: VERSION, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits };
+})();

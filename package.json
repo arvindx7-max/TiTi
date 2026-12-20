@@ -1,0 +1,12 @@
+{
+  "name": "titi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TiTi - plan, shop, enjoy. Static Home Screen web app.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}
