@@ -69,10 +69,27 @@ for (const kind of kinds) {
           assert.equal(await page.locator('[data-act="mark"]').first().isDisabled(), true);
           await page.locator('.srow').first().click();
           await page.locator('[data-act="mark"]').first().click();
-          await page.locator('nav button', { hasText: 'History' }).click();
+          await page.locator('nav button', { hasText: 'Settings' }).click();
+          await page.locator('[data-act="openhist"]').click();
           assert.equal(await page.locator('.hday').count(), 1);
           await page.locator('.hday > button').click();
           assert.ok((await page.locator('.hday .body').textContent()).length > 3);
+        });
+
+        await t.test('settings: gear tab, History and Sync inside, version at the bottom, four tabs', async () => {
+          assert.equal(await page.locator('nav button').count(), 4);
+          assert.deepEqual(await page.locator('nav button > span:nth-of-type(2)').allTextContents(), ['Plan', 'Shop', 'Meals', 'Settings']);
+          await page.locator('[data-act="settingsback"]').click(); // leave History, back to Settings
+          assert.equal(await page.locator('nav button[aria-current="page"]').textContent(), 'Settings');
+          assert.equal(await page.locator('h1').textContent(), 'Settings');
+          assert.match(await page.locator('[data-act="openhist"]').textContent(), /1 trip/);
+          assert.ok(await page.locator('[data-act="opensync"]').count() === 1, 'sync row is in Settings');
+          const ver = await page.locator('.ver').textContent();
+          assert.equal(ver, 'TiTi · version ' + (await page.evaluate(() => window.__TITI.version)));
+          const bad = await page.evaluate(() => { const out = []; if (document.documentElement.scrollWidth > innerWidth) out.push('page scrolls sideways'); document.querySelectorAll('.setrow, nav button').forEach((b) => { const r = b.getBoundingClientRect(); if (r.height < 44 || r.width < 44) out.push('small: ' + b.textContent); }); return out; });
+          assert.deepEqual(bad, []);
+          await page.locator('nav button', { hasText: 'Plan' }).click();
+          assert.equal(await page.locator('[data-act="opensync"]').count(), 0, 'no sync link on Plan any more');
         });
 
         await t.test('smart default is the average of the last 5 purchases', async () => {
