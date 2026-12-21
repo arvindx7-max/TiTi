@@ -1,6 +1,6 @@
 # TiTi – working notes for Claude
 
-TiTi is a grocery planning web app (Plan, Shop, Meals, History) for a phone Home Screen. Static files, no server, data stays in the browser on the device (v1). Published with GitHub Pages from `main`.
+TiTi is a grocery planning web app (Plan, Shop, Meals, History) for a phone Home Screen. Static files, no server of our own. Data stays in the browser on the device; from v2 it can optionally be kept in step with another phone through a free Firestore project, locked (AES-GCM) on the phone first. Published with GitHub Pages from `main`.
 
 ## SECURITY AND PRIVACY MANDATE
 This repository is strictly PUBLIC. Under no circumstances may any sensitive, personal, or proprietary information be committed to this codebase.
@@ -25,7 +25,7 @@ Never paste real data: Never put real statement content, exports, logs or person
 
 ## Agreed reading
 - "Specific dates" means personal dates. Neutral dates such as a release version are fine.
-- Public browser IDs are allowed; secrets never. v1 has none.
+- Public browser IDs are allowed; secrets never. The only ones are the sync project id and its browser key in `js/sync-config.js` (the key is limited to the app's web address and the Firestore API in the Google Cloud console). No service account, admin key or pairing code is ever written to the repo, a test, a commit or a review file.
 - Personal data lives only on the user's devices. The built-in catalogue is neutral (generic grocery items, German search words). Anything specific to one household is added by the user inside the app and stored only in the browser.
 - Never repeat a suspected personal value in a chat message, commit, pull request or review text; give file and line only.
 
@@ -36,13 +36,14 @@ Never paste real data: Never put real statement content, exports, logs or person
 - Dates in tests: the browser's current date (nothing hardcoded)
 
 ## Layout
-- `index.html`, `css/app.css`, `js/data.js` (built-in catalogue, meals, unit rules, picture words), `js/app.js` (all behaviour), `sw.js` (offline cache; `VERSION` is bumped every release), `manifest.webmanifest`
+- `index.html`, `css/app.css`, `js/data.js` (built-in catalogue, meals, unit rules, picture words), `js/app.js` (all behaviour), `js/sync.js` + `js/sync-config.js` (v2 sync: locked records, Firestore over fetch, 5 s polling), `docs/firestore.rules` (database rules, no secret), `sw.js` (offline cache; `VERSION` is bumped every release), `manifest.webmanifest`
 - `img/` 256 px WebP illustrations, `icons/` app icon and logo mark
 - `tests/` node:test + Playwright (`BROWSERS=chromium,webkit npm test`); locally set `CHROME_PATH`
 
 ## Design rules that tests protect
 - Every section and item always has a picture (chosen, name match in English and German, section picture, generic). Emoji only if a picture file fails to load.
 - Add and edit use the same pattern: `+` and pencil at top right; delete needs a second tap and says what will be deleted.
+- Sync: the security policy (CSP) allows exactly one outside address, `https://firestore.googleapis.com`; sync tests use a fake server and mock data only, never the real project.
 - Four-tab bar everywhere; touch targets at least 44 px; text fits at 390 px; light and dark mode.
 
 ## Workflow
