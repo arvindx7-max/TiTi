@@ -208,3 +208,6 @@ main>.alt,.hday .body .alt{display:block;margin-top:10px;width:100%;min-height:4
 
 .filebtn.busy{opacity:.6;cursor:default}.filebtn.busy input{cursor:default}
 main>.filebtn{display:flex;align-items:center;justify-content:center;text-align:center}
+.setrow.static{cursor:default}
+.ptline{display:flex;align-items:center;gap:8px;margin-top:8px}
+.ptline .rbtn{flex:none;min-width:44px;min-height:44px;font-size:22px;line-height:1}

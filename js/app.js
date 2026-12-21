@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v4';
+  var VERSION = 'v4.1';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -191,18 +191,95 @@
     });
     s.known = { s: SECTIONS.map(function (r) { return r[0]; }), i: ITEMS.map(function (r) { return r[0]; }) };
   }
+  var NEEDREC;
   function load() {
     var s = null;
     try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
-    if (!s || !s.secs || !s.items) s = fresh();
+    if (!s || !Array.isArray(s.secs) || !Array.isArray(s.items)) { s = fresh(); NEEDREC = true; }
+    else if (!Array.isArray(s.history) || !s.history.length) NEEDREC = true;
+    return normalise(s);
+  }
+  function normalise(s) {
     mergeCatalogue(s);
+    s.schema = 2;
     s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' }; s.mealAdded = s.mealAdded || {}; s.unmatched = s.unmatched || []; s.learn = s.learn || {}; s.pref = s.pref || { de: true };
     return s;
   }
   function save(quiet) {
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked: keep working in memory */ }
+    mirrorSoon();
     if (!quiet && SYNC) SYNC.changed();
   }
+  // v4.1 safe copy: the same data is also kept in IndexedDB, so a damaged or emptied main copy can be put back automatically.
+  var MIRROR = { state: 'unknown', at: 0, timer: 0, hold: !!NEEDREC };
+  function idb() {
+    return new Promise(function (res, rej) {
+      if (!window.indexedDB) { rej(new Error('none')); return; }
+      var r; try { r = indexedDB.open('titi', 1); } catch (e) { rej(e); return; }
+      r.onupgradeneeded = function () { if (!r.result.objectStoreNames.contains('state')) r.result.createObjectStore('state'); };
+      r.onsuccess = function () {
+        var db = r.result;
+        if (db.objectStoreNames.contains('state')) { res(db); return; }
+        // the database exists without its store (created by something else): add the store with a version bump
+        var v = db.version + 1; db.close();
+        var r2 = indexedDB.open('titi', v);
+        r2.onupgradeneeded = function () { r2.result.createObjectStore('state'); };
+        r2.onsuccess = function () { res(r2.result); };
+        r2.onerror = function () { rej(r2.error || new Error('idb')); };
+      };
+      r.onerror = function () { rej(r.error || new Error('idb')); };
+    });
+  }
+  function mirrorPut(text) {
+    return idb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction('state', 'readwrite'); tx.objectStore('state').put(text, 'main');
+        tx.oncomplete = function () { db.close(); res(); };
+        tx.onerror = tx.onabort = function () { db.close(); rej(tx.error || new Error('idb')); };
+      });
+    });
+  }
+  function mirrorGet() {
+    return idb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var rq = db.transaction('state', 'readonly').objectStore('state').get('main');
+        rq.onsuccess = function () { db.close(); res(rq.result || null); };
+        rq.onerror = function () { db.close(); rej(rq.error || new Error('idb')); };
+      });
+    });
+  }
+  function mirrorSoon() {
+    clearTimeout(MIRROR.timer);
+    if (MIRROR.hold) return; // never overwrite the safe copy before the recovery check has read it
+    MIRROR.timer = setTimeout(function () {
+      mirrorPut(JSON.stringify(S)).then(function () { MIRROR.state = 'ok'; MIRROR.at = Date.now(); }, function () { MIRROR.state = 'off'; });
+    }, 300);
+  }
+  function recoverFromMirror() {
+    if (!NEEDREC) return;
+    MIRROR.hold = true;
+    var release = function () { if (MIRROR.hold) { MIRROR.hold = false; mirrorSoon(); } };
+    var guard = setTimeout(release, 4000);
+    mirrorGet().then(function (text) {
+      clearTimeout(guard);
+      if (!text) { release(); return; }
+      var m; try { m = JSON.parse(text); } catch (e) { release(); return; }
+      if (!m || !Array.isArray(m.secs) || !Array.isArray(m.items) || !Array.isArray(m.history) || !m.history.length) { release(); return; }
+      if (S.history.length || Object.keys(S.sel).length) { release(); return; } // the person already started using this copy
+      MIRROR.hold = false;
+      S = normalise(m); index(); save(true); U.sheet = null; say('Your trips were restored from the safe copy on this phone'); render();
+    }, function () { clearTimeout(guard); MIRROR.state = 'off'; release(); });
+  }
+  var PERSIST = 'unknown';
+  function askPersist() {
+    try {
+      if (!navigator.storage || !navigator.storage.persist) { PERSIST = 'no'; return; }
+      var done = function (ok) { PERSIST = ok ? 'yes' : 'no'; if (U.tab === 'settings' && !U.sheet) render(); };
+      (navigator.storage.persisted ? navigator.storage.persisted() : Promise.resolve(false)).then(function (p) { return p ? true : navigator.storage.persist(); }).then(done, function () { PERSIST = 'no'; });
+    } catch (e) { PERSIST = 'no'; }
+  }
+  function meta() { try { return JSON.parse(localStorage.getItem('titi-meta') || '{}') || {}; } catch (e) { return {}; } }
+  function setMeta(k, v) { var m = meta(); m[k] = v; try { localStorage.setItem('titi-meta', JSON.stringify(m)); } catch (e) { /* ignore */ } }
   function index() { secBy = {}; itemBy = {}; S.secs.forEach(function (s) { secBy[s.id] = s; }); S.items.forEach(function (c) { itemBy[c.id] = c; }); }
   index();
   function uid(p) { return p + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
@@ -213,6 +290,7 @@
   var I = {
     coin: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.6 0-2.7.8-2.7 2s1 1.7 2.7 2 2.7.8 2.7 2-1.1 2-2.7 2c-1.2 0-2.2-.4-2.8-1.2M12 6.5V8m0 8v1.5"/></svg>',
     clear: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    shield: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
     plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     pencil: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
     back: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
@@ -351,7 +429,7 @@
   var DAYF = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
   function h_sub(d) { return d.bill || d.shop ? tripSub(d) : ''; }
   function viewHistory() {
-    var h = viewPageHead('History').replace('data-act="back"', 'data-act="settingsback"') + '<main>';
+    var h = viewPageHead('History').replace('data-act="back"', 'data-act="settingsback"').replace('<span class="spacer"></span>', '<div class="pair"><button class="rbtn" data-act="addtrip" aria-label="Add past trip">' + I.plus + '</button></div>') + '<main>';
     if (!S.history.length) h += '<div class="empty">' + pic('generic-bag') + 'No trips yet. When you tap Mark as Shopped, the trip is saved here by date.</div>';
     S.history.forEach(function (d, i) {
       var dt = new Date(d.ts), open = U.openDay === i;
@@ -373,7 +451,12 @@
     h += '<button class="setrow" data-act="openprices"><span class="ic">' + I.coin + '</span><span class="tx"><b>Price history</b><small>Last prices and trend per item</small></span><span class="ch">' + I.right + '</span></button>';
     h += '<div class="setsec">Words</div><button class="setrow" data-act="detoggle" role="switch" aria-checked="' + de + '"><span class="ic">' + I.sync + '</span><span class="tx"><b>Show German names</b><small>A German word under each item name</small></span><span class="sw' + (de ? ' on' : '') + '" aria-hidden="true"><i></i></span></button>';
     h += '<button class="setrow" data-act="openun"><span class="ic">' + I.pencil + '</span><span class="tx"><b>Names I couldn\'t match</b><small>' + (un ? un + (un === 1 ? ' name' : ' names') + ' without a picture' : 'Nothing waiting') + '</small></span><span class="ch">' + I.right + '</span></button>';
-    h += '<div class="setsec">Backup</div><button class="setrow" data-act="openbackup"><span class="ic">' + I.hist + '</span><span class="tx"><b>Backup and restore</b><small>One file, locked with a passphrase</small></span><span class="ch">' + I.right + '</span></button>';
+    h += '<div class="setsec">Protection</div>' +
+      '<div class="setrow static" id="prot-store"><span class="ic">' + I.shield + '</span><span class="tx"><b>Storage kept by the phone</b><small>' + (PERSIST === 'yes' ? 'Yes · iOS will not clear TiTi\u2019s data on its own' : PERSIST === 'no' ? 'Not confirmed by this phone · use the shared list or a backup file' : 'Checking…') + '</small></span></div>' +
+      '<div class="setrow static" id="prot-copy"><span class="ic">' + I.shield + '</span><span class="tx"><b>Safe copy on this phone</b><small>' + (MIRROR.state === 'off' ? 'Not available in this browser' : 'On · a second copy inside this phone, restored automatically') + '</small></span></div>';
+    if (SYNC && SYNC.configured()) h += '<div class="setrow static" id="prot-shared"><span class="ic">' + I.sync + '</span><span class="tx"><b>Shared list</b><small>' + (SYNC.on() ? esc(syncLabel()) + ' · a new phone gets everything back with the pairing code' : 'Not set up · turn on Sync below, so a new phone can get everything back') + '</small></span></div>';
+    var lb = meta().backup;
+    h += '<div class="setsec">Backup</div><button class="setrow" data-act="openbackup"><span class="ic">' + I.hist + '</span><span class="tx"><b>Backup and restore</b><small>' + (lb ? 'Last file made ' + esc(new Date(lb).toLocaleDateString('en-GB', DAYF)) : 'No backup file yet') + ' · locked with a passphrase</small></span><span class="ch">' + I.right + '</span></button>';
     if (SYNC && SYNC.configured()) {
       var on = SYNC.on(), sub = on ? syncLabel() : 'Not shared yet';
       h += '<div class="setsec">Sync</div><button class="setrow" data-act="opensync"><span class="ic">' + I.sync + '</span><span class="tx"><b>Sync between phones</b><small>' + esc(sub) + '</small></span><span class="ch">' + I.right + '</span></button>';
@@ -409,6 +492,12 @@
         '<button class="primary" data-act="syncjoin"' + (sh.busy ? ' disabled' : '') + '>' + (sh.busy ? 'Joining…' : 'Join the shared list') + '</button>' +
         '<button class="alt" data-act="syncback"' + b + '>Back</button></div>';
     }
+    if (sh.step === 'fresh' && !on) {
+      return h + '<p class="syncp"><b>This copy has no trips yet.</b> If you already use TiTi on another phone or another Home Screen icon, join its shared list instead. Starting here makes a new, empty shared list.</p>' + msg +
+        '<button class="primary" data-act="syncjoinform">Join a shared list</button>' +
+        '<button class="alt" data-act="syncstartanyway"' + b + '>Start a new shared list anyway</button>' +
+        '<button class="alt" data-act="syncback">Back</button></div>';
+    }
     if (!on) {
       return h + '<p class="syncp">Keep one list on two phones. Your list is locked on this phone before it is sent, so the server only stores scrambled data. The pairing code is the key: share it only in a private chat.</p>' +
         '<p class="syncp"><b>First phone:</b> tap Start sharing, then Invite another phone to get a pairing code. <b>Second phone:</b> tap Join and paste that code. If you only have one phone, you only need Start sharing.</p>' +
@@ -423,6 +512,7 @@
     if (sh.step === 'invite') {
       h += '<label class="fld">Pairing code<textarea id="synccode" class="unlist" readonly rows="3" aria-label="Pairing code">' + esc(SYNC.code()) + '</textarea></label>' +
         '<p class="syncwarn">Anyone with this code can read and change your list. Send it only in a private chat. If it gets out, tap Stop sharing here and start again with a new code.</p>' +
+        '<p class="syncp"><b>Save this code somewhere private</b>, for example in a password manager. On a new phone or a fresh icon it is the only way to get your trips, bills and prices back.</p>' +
         '<button class="primary" data-act="synccopy">Copy code</button>' + (navigator.share ? '<button class="alt" data-act="syncshare">Share code…</button>' : '') +
         '<button class="alt" data-act="syncinvite">Hide code</button>';
     } else h += '<button class="alt" data-act="syncinvite">Invite another phone</button>';
@@ -435,6 +525,7 @@
     if (U.confirmRm) { var n = selIds().filter(function (c) { return S.picked[c.id]; }).length; return '<button class="scrim" data-act="rmcancel" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Remove ticked items"><div class="top"><span class="serif tt">Remove ' + n + (n === 1 ? ' item' : ' items') + '?</span><button data-act="rmcancel">Cancel</button></div><p style="margin:4px 0 0;color:var(--text2);font-size:16px;line-height:1.4">They come off this week\'s list. They are not logged to History and stay in the catalogue.</p><button class="primary dangerbtn" data-act="rmconfirm">Remove ' + n + (n === 1 ? ' item' : ' items') + '</button></div>'; }
     var sh = U.sheet; if (!sh) return '';
     if (sh.kind === 'sync') return viewSync(sh);
+    if (sh.kind === 'pasttrip') return viewPastTrip(sh);
     if (sh.kind === 'line' && U.bill) return viewLineSheet(sh);
     if (sh.kind === 'price') return priceSheet(sh);
     if (sh.kind === 'backup') return viewBackup(sh);
@@ -480,6 +571,35 @@
     app.innerHTML = body + nav + (U.flash ? '<div class="flash" role="status">' + esc(U.flash) + '</div>' : '') + viewSheet();
     if (U.focusP) { U.focusP = false; var pi = document.getElementById('psearch'); if (pi) pi.focus(); }
     if (keepQ) { var q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }
+  }
+
+  function ptStep(u) { return u === 'g' ? 100 : (u === 'kg' || u === 'L') ? 0.5 : 1; }
+  function startShare(sh) {
+    sh.busy = true; sh.msg = '';
+    SYNC.start().then(function () { sh.busy = false; sh.step = 'invite'; render(); }, function (e) { sh.busy = false; sh.msg = e.message; render(); });
+  }
+  function viewPastTrip(sh) {
+    var q = norm(sh.pq || ''), res = q ? S.items.filter(function (c) { return matches(c, sh.pq) && !sh.lines.some(function (l) { return l.id === c.id; }); }).slice(0, 8) : [];
+    var exact = q && S.items.some(function (c) { return norm(c.name) === q; });
+    var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Add past trip"><div class="top"><span class="serif tt">Add past trip</span><button data-act="closesheet">Close</button></div>' +
+      '<label class="fld">Date of the trip<input id="ptdate" type="date" value="' + esc(sh.date) + '"></label>' +
+      '<div class="lbl"><span>Items bought</span><span>' + (sh.lines.length ? countWord(sh.lines.length) : 'none yet') + '</span></div>';
+    sh.lines.forEach(function (l, k) {
+      h += '<div class="srow ptline">' + pic(l.pic) + '<span class="tx"><span class="nm">' + esc(l.name) + '</span><span class="de" style="display:block">' + esc(fmtQty(l.q, l.u)) + '</span></span>' +
+        '<button class="rbtn" data-act="ptdec" data-k="' + k + '" aria-label="Less ' + esc(l.name) + '">−</button><button class="rbtn" data-act="ptinc" data-k="' + k + '" aria-label="More ' + esc(l.name) + '">+</button>' +
+        '<button class="rbtn" data-act="ptdel" data-k="' + k + '" aria-label="Remove ' + esc(l.name) + '">' + I.clear + '</button></div>';
+    });
+    h += '<label class="fld">Add an item<input id="ptq" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search your items…" autocomplete="off" autocapitalize="off"></label>' +
+      '<div class="list" id="ptres" style="margin-top:10px">' + ptResults(sh, res, exact) + '</div>' +
+      (sh.msg ? '<p class="syncmsg" role="alert">' + esc(sh.msg) + '</p>' : '') +
+      '<p class="syncp">Pick items from the list or type a new name. The trip joins History like any other trip; you can add its bill afterwards.</p>' +
+      '<button class="primary" data-act="ptsave">Save trip</button></div>';
+    return h;
+  }
+  function ptResults(sh, res, exact) {
+    var h = res.map(function (c) { return '<button class="srow" data-act="ptadd" data-id="' + esc(c.id) + '"><span class="tx"><span class="nm">' + esc(c.name) + '</span>' + (deOf(c) ? '<span class="de" style="display:block">' + esc(deOf(c)) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>'; }).join('');
+    if ((sh.pq || '').trim() && !exact) h += '<button class="alt" data-act="ptnew">New item “' + esc(titleCase(sh.pq.trim())) + '”</button>';
+    return h;
   }
 
   // ---------- actions ----------
@@ -782,8 +902,26 @@
     syncback: function () { U.sheet.step = 'off'; U.sheet.msg = ''; },
     syncjoinform: function () { U.sheet.step = 'join'; U.sheet.msg = ''; },
     syncstart: function () {
-      var sh = U.sheet; sh.busy = true; sh.msg = '';
-      SYNC.start().then(function () { sh.busy = false; sh.step = 'invite'; render(); }, function (e) { sh.busy = false; sh.msg = e.message; render(); });
+      var sh = U.sheet; if (!S.history.length && !sh.newok) { sh.step = 'fresh'; sh.msg = ''; return; }
+      startShare(sh);
+    },
+    syncstartanyway: function () { var sh = U.sheet; sh.newok = true; startShare(sh); },
+    addtrip: function () { var d = new Date(); U.sheet = { kind: 'pasttrip', date: d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2), lines: [], pq: '', msg: '' }; },
+    ptadd: function (t) { var c = itemBy[t.dataset.id], sh = U.sheet; if (!c || sh.lines.some(function (l) { return l.id === c.id; })) return; var d = smartDefault(c); sh.lines.push({ id: c.id, name: c.name, pic: picOfItem(c), q: d.q, u: d.u }); sh.pq = ''; sh.msg = ''; },
+    ptnew: function () { var sh = U.sheet, nm = titleCase(sh.pq.trim()); if (!nm) return; sh.lines.push({ id: '', name: nm, pic: autoPic(nm) || 'generic-basket', q: 1, u: 'pc' }); sh.pq = ''; sh.msg = ''; },
+    ptinc: function (t) { var l = U.sheet.lines[+t.dataset.k]; l.q = Math.round((l.q + ptStep(l.u)) * 10) / 10; },
+    ptdec: function (t) { var l = U.sheet.lines[+t.dataset.k], n = Math.round((l.q - ptStep(l.u)) * 10) / 10; if (n > 0) l.q = n; },
+    ptdel: function (t) { U.sheet.lines.splice(+t.dataset.k, 1); },
+    ptsave: function () {
+      var sh = U.sheet, m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sh.date || '');
+      if (!m) { sh.msg = 'Choose the date of the trip.'; return; }
+      if (!sh.lines.length) { sh.msg = 'Add at least one item.'; return; }
+      var ts = new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0).getTime();
+      if (!(ts > 0) || ts > Date.now()) { sh.msg = 'The trip date cannot be in the future.'; return; }
+      while (S.history.some(function (h) { return h.ts === ts; })) ts += 1000;
+      S.history.push({ ts: ts, items: sh.lines.map(function (l) { return [l.name, l.q, l.pic, l.u, l.id]; }) });
+      S.history.sort(function (a, b) { return b.ts - a.ts; });
+      save(); U.sheet = null; U.openDay = -1; say('Trip added to History');
     },
     syncjoin: function () {
       var sh = U.sheet, el = document.getElementById('syncin'); if (el) sh.code = el.value;
@@ -831,7 +969,7 @@
         var d = new Date(), name = 'titi-backup-' + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '.titibackup', file = null;
         try { file = new File([txt], name, { type: 'application/json' }); } catch (e) { file = null; }
         function dl() { var u = URL.createObjectURL(new Blob([txt], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); }
-        var fin = function () { U.backup = null; U.sheet = null; say('Backup file created'); render(); };
+        var fin = function () { setMeta('backup', Date.now()); U.backup = null; U.sheet = null; say('Backup file created'); render(); };
         if (file && navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).then(fin, function (e) { if (e && e.name === 'AbortError') { U.backup.busy = false; U.backup.msg = 'Not saved. Tap Create backup file to try again.'; render(); } else { dl(); fin(); } });
         else { dl(); fin(); }
       }, function () { U.backup.busy = false; U.backup.msg = 'The backup could not be created on this device.'; render(); });
@@ -887,6 +1025,7 @@
       var ub = U.bill; ub.busy = true; ub.msg = ''; render();
       UPLOAD.read(bf).then(function (text) { if (U.bill !== ub || ub.step !== 'input') { ub.busy = false; return; } ub.busy = false; ub.text = text; readBill(); render(); }, function (e) { if (U.bill !== ub) return; ub.busy = false; if (ub.step === 'input') ub.msg = e.message; render(); });
     }
+    else if (t.id === 'ptdate' && U.sheet && U.sheet.kind === 'pasttrip') { U.sheet.date = t.value; U.sheet.msg = ''; }
     else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; U.sheet.secAuto = false; U.sheet.secGuess = false; render(); }
   });
   app.addEventListener('keydown', function (e) {
@@ -919,6 +1058,7 @@
     else if (t.id === 'billtext' && U.bill) U.bill.text = t.value;
     else if ((t.id === 'lq' || t.id === 'lp') && U.sheet && U.bill) { var ln = U.bill.lines[U.sheet.k], nv = parseFloat(String(t.value).replace(',', '.')); if (isFinite(nv) && nv >= 0) { if (t.id === 'lq') ln.qty = nv; else { ln.price = Math.round(nv * 100) / 100; recheckBill(); } } }
     else if (t.id === 'pickq' && U.sheet) { U.sheet.pq = t.value; var pr = document.getElementById('pickres'); if (pr) pr.innerHTML = pickResults(U.sheet); }
+    else if (t.id === 'ptq' && U.sheet && U.sheet.kind === 'pasttrip') { var psh = U.sheet; psh.pq = t.value; var qn = norm(psh.pq), rs = qn ? S.items.filter(function (c) { return matches(c, psh.pq) && !psh.lines.some(function (l) { return l.id === c.id; }); }).slice(0, 8) : [], pe = document.getElementById('ptres'); if (pe) pe.innerHTML = ptResults(psh, rs, qn && S.items.some(function (c) { return norm(c.name) === qn; })); }
     else if (t.id === 'bpass' && U.backup) U.backup.pass = t.value;
     else if (t.id === 'bpass2' && U.backup) U.backup.pass2 = t.value;
     else if (t.id === 'rpass' && U.backup) U.backup.rpass = t.value;
@@ -990,6 +1130,7 @@
   splash();
   render();
   if (SYNC) SYNC.boot();
+  askPersist(); recoverFromMirror(); mirrorSoon();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
-  window.__TITI = { version: VERSION, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec, records: toRecords, apply: applyMany };
+  window.__TITI = { version: VERSION, mirrorGet: mirrorGet, persistState: function () { return PERSIST; }, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec, records: toRecords, apply: applyMany };
 })();
