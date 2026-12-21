@@ -45,12 +45,13 @@
         if (err) reject(err); else resolve(text);
       }
       ov.querySelector('.scanx').addEventListener('click', function () { finish(new Error('cancelled')); });
-      function start() {
-        go.disabled = true; msg.textContent = 'Starting the camera…';
+      function start(note) {
+        if (done) return;
+        go.disabled = true; msg.textContent = note || 'Starting the camera…';
         navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false }).then(function (s) {
           if (done) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
           stream = s; video.srcObject = s; var p = video.play(); if (p && p.catch) p.catch(function () { /* autoplay is allowed for a muted inline video */ });
-          go.disabled = false; msg.textContent = 'Hold the bill flat, fill the frame, good light.';
+          go.disabled = false; msg.textContent = note || 'Hold the bill flat, fill the frame, good light.';
         }, function (e) {
           msg.textContent = (e && e.name === 'NotAllowedError') ? 'TiTi has no permission to use the camera. Allow it in the iPhone Settings for TiTi, then try again, or paste the bill text instead.' : 'The camera could not be started. Paste the bill text instead.';
         });
@@ -63,16 +64,19 @@
           return window.Tesseract.createWorker('deu', 1, { workerPath: OCR + 'worker.min.js', corePath: OCR, langPath: OCR, gzip: false, workerBlobURL: false, cacheMethod: 'none' });
         }).then(function (w) {
           worker = w;
+          if (done) { try { w.terminate(); } catch (e) { /* ignore */ } worker = null; throw new Error('cancelled'); }
           return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }).then(function () { return w.recognize(canvas); });
         }).then(function (r) {
           canvas.width = canvas.height = 0;
+          if (done) return;
           var text = (r && r.data && r.data.text) || '';
-          if (text.replace(/\s/g, '').length < 8) { if (worker) { worker.terminate(); worker = null; } msg.textContent = 'No text found. Try again with more light and the bill flat.'; start(); return; }
+          if (text.replace(/\s/g, '').length < 8) { if (worker) { worker.terminate(); worker = null; } start('No text found. Try again with more light and the bill flat.'); return; }
           finish(null, text);
         }).catch(function (e) {
           canvas.width = canvas.height = 0;
+          if (done) return;
           if (worker) { try { worker.terminate(); } catch (e2) { /* ignore */ } worker = null; }
-          msg.textContent = (e && e.message ? e.message : 'The bill could not be read.') + ' You can try again or paste the text.'; start();
+          start((e && e.message ? e.message : 'The bill could not be read.') + ' You can try again or paste the text.');
         });
       });
       start();

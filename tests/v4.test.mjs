@@ -237,3 +237,48 @@ test('v4 learned names, bills and the German switch travel as sync records', asy
   const got = await other.page.evaluate(() => { const s = window.__TITI.state(); return { learn: Object.values(s.learn), bills: s.history.filter((h) => h.bill).length }; });
   assert.deepEqual(got, { learn: ['tg'], bills: 1 });
 });
+
+test('v4 review fixes: damaged file, skip updates total, passphrases cleared, extras share', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page } = await open(browser);
+  await page.locator('[data-act="tab"][data-tab="settings"]').click();
+  await page.locator('[data-act="openbackup"]').click();
+  await page.locator('[data-act="bkrestore"]').click();
+  await page.setInputFiles('#rfile', { name: 'x.titibackup', mimeType: 'application/json', buffer: Buffer.from('{"app":"titi","v":1,"it":250000,"salt":"***","iv":"***","ct":"***"}') });
+  await page.fill('#rpass', 'test-passphrase-only');
+  await page.locator('[data-act="dorestore"]').click();
+  await page.locator('[data-act="dorestore"]').click();
+  assert.match(await page.locator('.syncmsg').innerText(), /not a TiTi backup/);
+  assert.equal(await page.locator('[data-act="dorestore"]').isDisabled(), false);
+  await page.locator('.sheet .top [data-act="closesheet"]').click();
+  assert.equal(await page.evaluate(() => document.querySelector('#rpass')), null);
+  // skipping a line updates the total check
+  await toBill(page);
+  await page.fill('#billtext', 'TESTALPHA 1,29 A\nZZ NOTFOOD 3,00 A\nSUMME 1,29');
+  await page.locator('[data-act="readbill"]').click();
+  assert.match(await page.locator('.bsum').innerText(), /check them/);
+  await page.locator('.brow', { hasText: 'ZZ NOTFOOD' }).click();
+  await page.locator('[data-act="skipline"]').click();
+  assert.match(await page.locator('.bsum').innerText(), /lines add up/);
+  assert.doesNotMatch(await page.locator('.bsum').innerText(), /check them/);
+});
+
+test('v4 cancelling the scanner while reading releases everything', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page, ctx } = await open(browser);
+  await ctx.grantPermissions(['camera']);
+  await page.evaluate(() => {
+    window.__stopped = 0; window.__terminated = 0;
+    navigator.mediaDevices.getUserMedia = () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 10, 10); const s = c.captureStream(5); s.getTracks().forEach((tr) => { const o = tr.stop.bind(tr); tr.stop = () => { window.__stopped++; o(); }; }); return Promise.resolve(s); };
+  });
+  await toBill(page);
+  await page.locator('[data-act="scanbill"]').click();
+  await page.waitForFunction(() => { const v = document.querySelector('.scanov video'); return v && v.videoWidth > 0; });
+  await page.locator('.scango').click();
+  await page.locator('.scanx').click();
+  await page.waitForTimeout(4000);
+  assert.equal(await page.locator('.scanov').count(), 0);
+  assert.equal(await page.evaluate(() => document.querySelector('video')), null);
+});

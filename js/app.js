@@ -566,6 +566,7 @@
     });
     b.total = r.total; b.sum = r.sum; b.ok = r.ok; b.step = 'check'; b.msg = '';
   }
+  function recheckBill() { var b = U.bill; b.sum = Math.round(b.lines.reduce(function (a, x) { return a + (x.skip ? 0 : x.price); }, 0) * 100) / 100; b.ok = b.total != null && Math.abs(b.sum - b.total) <= 0.01; }
   function lineNeedsCheck(l) { return l.kind === 'item' && !l.skip && !l.isNew && (!l.id || l.flags.length > 0 && !l.checked); }
   function saveBill() {
     var b = U.bill, h = S.history[b.i]; if (!h) return;
@@ -676,12 +677,12 @@
     }).join('') + '</div></main>';
   }
   function viewSpending() {
-    var h = viewPageHead('Spending').replace('data-act="back"', 'data-act="settingsback"') + '<main>', months = {}, tot = 0, extra = 0;
+    var h = viewPageHead('Spending').replace('data-act="back"', 'data-act="settingsback"') + '<main>', months = {}, tot = 0, extra = 0, itemTot = 0;
     S.history.forEach(function (t) {
       if (!t.bill) return;
       var d = new Date(t.ts), k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2), m = months[k] = months[k] || { sum: 0, secs: {} };
       m.sum += t.bill.total || 0; tot += t.bill.total || 0;
-      t.bill.lines.forEach(function (l) { if (l.kind !== 'item') return; var c = l.id ? itemBy[l.id] : null, sid = c ? c.sec : 'other'; m.secs[sid] = (m.secs[sid] || 0) + l.price; if (l.extra) extra += l.price; });
+      t.bill.lines.forEach(function (l) { if (l.kind !== 'item') return; itemTot += l.price; var c = l.id ? itemBy[l.id] : null, sid = c ? c.sec : 'other'; m.secs[sid] = (m.secs[sid] || 0) + l.price; if (l.extra) extra += l.price; });
     });
     var keys = Object.keys(months).sort().reverse();
     if (!keys.length) return h + '<div class="empty">' + pic('generic-bag') + 'No spending yet. Add a bill to a trip in History.</div></main>';
@@ -692,7 +693,7 @@
     }).join('');
     var last = months[keys[0]], sk = Object.keys(last.secs).sort(function (a, b) { return last.secs[b] - last.secs[a]; });
     h += '<div class="secl">Per section, latest month</div>' + sk.map(function (sid) { var s = secBy[sid]; return '<div class="brow">' + pic(s ? picOfSec(s) : 'generic-basket') + '<span class="tx"><span class="nm">' + esc(s ? s.name : 'Other') + '</span></span><b>' + esc(eur(last.secs[sid])) + '</b></div>'; }).join('');
-    h += '<div class="secl">Extras</div><div class="bsum2">' + (tot ? Math.round(100 * extra / tot) : 0) + '% of the item prices were extras that were not planned.</div>';
+    h += '<div class="secl">Extras</div><div class="bsum2">' + (itemTot ? Math.round(100 * extra / itemTot) : 0) + '% of the item prices were extras that were not planned.</div>';
     return h + '</main>';
   }
   // backup: one file, locked with a passphrase (PBKDF2-SHA256, AES-GCM). Nothing is sent anywhere.
@@ -713,14 +714,16 @@
     var f;
     try { f = JSON.parse(text); } catch (e) { return Promise.reject(new Error('This is not a TiTi backup file.')); }
     if (!f || f.app !== 'titi' || f.v !== 1 || typeof f.ct !== 'string' || typeof f.salt !== 'string' || typeof f.iv !== 'string' || !(f.it >= 100000 && f.it <= 2000000)) return Promise.reject(new Error('This is not a TiTi backup file.'));
-    return passKey(pass, fromB64(f.salt), f.it).then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(f.iv) }, k, fromB64(f.ct)); }).then(function (pt) {
+    var salt, iv, ct;
+    try { salt = fromB64(f.salt); iv = fromB64(f.iv); ct = fromB64(f.ct); } catch (e) { return Promise.reject(new Error('This is not a TiTi backup file.')); }
+    return passKey(pass, salt, f.it).then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, k, ct); }).then(function (pt) {
       var s = JSON.parse(new TextDecoder().decode(pt));
       if (!s || !Array.isArray(s.secs) || !Array.isArray(s.items) || !Array.isArray(s.history)) throw new Error('The backup is damaged.');
       return s;
     }, function () { throw new Error('Wrong passphrase, or the file is damaged.'); });
   }
   function viewBackup(sh) {
-    var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Backup and restore"><div class="top"><span class="serif tt">Backup and restore</span><button data-act="closesheet">Close</button></div>', bk = U.backup || {}, msg = bk.msg ? '<p class="syncmsg" role="alert">' + esc(bk.msg) + '</p>' : '', b = bk.busy ? ' disabled' : '';
+    var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Backup and restore"><div class="top"><span class="serif tt">Backup and restore</span><button data-act="closesheet">Close</button></div>', bk = U.backup || {}, msg = bk.msg ? '<p class="' + (bk.ok && /^File chosen/.test(bk.msg) ? 'syncp' : 'syncmsg') + '" role="alert">' + esc(bk.msg) + '</p>' : '', b = bk.busy ? ' disabled' : '';
     if (bk.step === 'make') {
       return h + '<p class="syncp">Choose a passphrase of at least 8 characters. The file is locked with it. Without the passphrase nobody can open it, not even you.</p>' +
         '<label class="fld">Passphrase<input id="bpass" type="password" autocomplete="new-password" value="' + esc(bk.pass || '') + '"></label><label class="fld">Repeat passphrase<input id="bpass2" type="password" autocomplete="new-password" value="' + esc(bk.pass2 || '') + '"></label>' + msg +
@@ -773,7 +776,7 @@
       all.forEach(function (i) { var other = Object.keys(S.mealAdded).some(function (k) { return k !== m.id && S.mealAdded[k].indexOf(i) !== -1; }); if ((!had[i] || other) && owned.indexOf(i) === -1) owned.push(i); });
       if (owned.length) S.mealAdded[m.id] = owned; save(); U.tab = 'shop'; U.editing = false; say(n ? n + ' items added to Shop' : 'Everything is already on the list');
     },
-    closesheet: function () { U.sheet = null; },
+    closesheet: function () { U.sheet = null; U.backup = null; },
     opensync: function () { U.sheet = { kind: 'sync', step: SYNC.on() ? 'on' : 'off', confirm: false, msg: '', busy: false, code: '' }; },
     syncback: function () { U.sheet.step = 'off'; U.sheet.msg = ''; },
     syncjoinform: function () { U.sheet.step = 'join'; U.sheet.msg = ''; },
@@ -809,7 +812,7 @@
     pickline: function (t) { U.sheet = { kind: 'line', k: +t.dataset.k, pq: '' }; },
     setline: function (t) { var l = U.bill.lines[U.sheet.k]; l.id = t.dataset.id; l.how = 'user'; l.user = true; l.isNew = false; l.skip = false; l.flags = []; U.sheet = null; },
     newline: function () { var l = U.bill.lines[U.sheet.k]; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; U.sheet = null; },
-    skipline: function () { var l = U.bill.lines[U.sheet.k]; l.skip = true; U.sheet = null; },
+    skipline: function () { var l = U.bill.lines[U.sheet.k]; l.skip = true; recheckBill(); U.sheet = null; },
     okline: function () { var l = U.bill.lines[U.sheet.k]; l.checked = true; l.flags = []; U.sheet = null; },
     savebill: function () { var n = U.bill.lines.filter(lineNeedsCheck).length; if (n && !U.bill.warned) { U.bill.warned = true; say(n + ' lines still need a check. Tap Save bill again to save anyway.'); return; } saveBill(); },
     rmbill: function (t) { var i = +t.dataset.i; if (U.rmBill !== i) { U.rmBill = i; return; } delete S.history[i].bill; delete S.history[i].shop; U.rmBill = null; save(); say('Bill removed'); },
@@ -839,7 +842,7 @@
       if (!bk.confirm) { bk.confirm = true; return; }
       bk.busy = true; bk.msg = '';
       openBackup(bk.text, bk.rpass).then(function (s) {
-        try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+        try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { U.backup.busy = false; U.backup.confirm = false; U.backup.msg = 'This phone could not store the backup. Nothing was changed.'; render(); return; }
         S = load(); index(); U.backup = null; U.sheet = null; U.bill = null; U.sub = null; save(); say('Backup restored'); render();
       }, function (e) { U.backup.busy = false; U.backup.confirm = false; U.backup.msg = e.message; render(); });
     },
@@ -870,7 +873,7 @@
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t.dataset.qty) { var p = t.value.split('|'); S.sel[t.dataset.qty] = { q: parseFloat(p[0]), u: p[1] }; save(); render(); }
-    else if (t.id === 'rfile' && U.backup) { var f = t.files && t.files[0]; if (!f) return; if (f.size > 5e6) { U.backup.msg = 'This file is too big to be a TiTi backup.'; render(); return; } f.text().then(function (x) { U.backup.text = x; U.backup.msg = 'File chosen: ' + f.name.slice(0, 40); render(); }); }
+    else if (t.id === 'rfile' && U.backup) { var f = t.files && t.files[0]; if (!f) return; if (f.size > 5e6) { U.backup.msg = 'This file is too big to be a TiTi backup.'; render(); return; } U.backup.confirm = false; f.text().then(function (x) { if (!U.backup) return; U.backup.text = x; U.backup.ok = true; U.backup.msg = 'File chosen: ' + f.name.slice(0, 40); render(); }, function () { if (!U.backup) return; U.backup.msg = 'This file could not be read.'; render(); }); }
     else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; U.sheet.secAuto = false; U.sheet.secGuess = false; render(); }
   });
   app.addEventListener('keydown', function (e) {
@@ -901,7 +904,7 @@
     else if (t.id === 'swords' && U.sheet) U.sheet.words = t.value;
     else if (t.id === 'billshop' && U.bill) U.bill.shop = t.value;
     else if (t.id === 'billtext' && U.bill) U.bill.text = t.value;
-    else if ((t.id === 'lq' || t.id === 'lp') && U.sheet && U.bill) { var ln = U.bill.lines[U.sheet.k], nv = parseFloat(String(t.value).replace(',', '.')); if (isFinite(nv) && nv >= 0) { if (t.id === 'lq') ln.qty = nv; else { ln.price = Math.round(nv * 100) / 100; U.bill.sum = Math.round(U.bill.lines.reduce(function (a, x) { return a + (x.skip ? 0 : x.price); }, 0) * 100) / 100; U.bill.ok = U.bill.total != null && Math.abs(U.bill.sum - U.bill.total) <= 0.01; } } }
+    else if ((t.id === 'lq' || t.id === 'lp') && U.sheet && U.bill) { var ln = U.bill.lines[U.sheet.k], nv = parseFloat(String(t.value).replace(',', '.')); if (isFinite(nv) && nv >= 0) { if (t.id === 'lq') ln.qty = nv; else { ln.price = Math.round(nv * 100) / 100; recheckBill(); } } }
     else if (t.id === 'pickq' && U.sheet) { U.sheet.pq = t.value; var pr = document.getElementById('pickres'); if (pr) pr.innerHTML = pickResults(U.sheet); }
     else if (t.id === 'bpass' && U.backup) U.backup.pass = t.value;
     else if (t.id === 'bpass2' && U.backup) U.backup.pass2 = t.value;
