@@ -1,7 +1,7 @@
-/* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
+/* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v1.4.4';
+  var VERSION = 'v2';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -161,6 +161,7 @@
   }
 
   // ---------- state ----------
+  var SYNC = window.TITI_SYNC || null;
   var S = load();
   var U = { tab: 'plan', section: null, query: '', editing: false, sheet: null, menu: false, flash: '', openDay: -1 };
   function fresh() {
@@ -197,7 +198,10 @@
     s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' }; s.mealAdded = s.mealAdded || {}; s.unmatched = s.unmatched || [];
     return s;
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked: keep working in memory */ } }
+  function save(quiet) {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked: keep working in memory */ }
+    if (!quiet && SYNC) SYNC.changed();
+  }
   function index() { secBy = {}; itemBy = {}; S.secs.forEach(function (s) { secBy[s.id] = s; }); S.items.forEach(function (c) { itemBy[c.id] = c; }); }
   index();
   function uid(p) { return p + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
@@ -242,7 +246,7 @@
 
   // ---------- views ----------
   function viewHome() {
-    return '<header class="homehead"><img src="icons/logo-mark.png" alt=""><div><div class="serif t">TiTi</div><div class="s">Plan · Shop · Enjoy</div></div><span class="saved">Saved on this device</span></header>';
+    return '<header class="homehead"><img src="icons/logo-mark.png" alt=""><div><div class="serif t">TiTi</div><div class="s">Plan · Shop · Enjoy</div></div><span class="saved">' + esc(syncLabel()) + '</span></header>';
   }
   function viewPageHead(title, opts) {
     opts = opts || {};
@@ -302,6 +306,7 @@
       return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span class="tx"><span class="nm">' + esc(s.name) + '</span><span class="ct">' + items.length + (items.length === 1 ? ' item' : ' items') + (on && !U.editing ? '<span class="on">' + on + ' this week</span>' : '') + '</span></span>' + (U.editing ? I.pencil : '') + '</button>';
     }).join('') + '</div>';
     if (!U.editing && S.unmatched && S.unmatched.length) h += '<button class="unmbtn" data-act="openun">Names I couldn\'t match (' + S.unmatched.length + ')</button>';
+    if (!U.editing && SYNC && SYNC.configured()) h += '<button class="unmbtn" data-act="opensync">Sync between phones' + (SYNC.on() ? ' · ' + syncWord() : '') + '</button>';
     return h + '</main>';
   }
   function viewShop() {
@@ -355,9 +360,56 @@
     var al = sh.units && sh.units.length ? sh.units : autoUnits(sh.name, sh.sec);
     return '<div class="lbl"><span>Sold as</span><span>' + (sh.units && sh.units.length ? 'Chosen by you' : 'Suggested from the name') + '</span></div><div class="chips" role="group" aria-label="Sold as">' + ALL_UNITS.map(function (u) { return '<button data-act="unit" data-u="' + u + '" aria-pressed="' + (al.indexOf(u) !== -1) + '">' + UNIT_NAME[u] + '</button>'; }).join('') + '</div>';
   }
+  // ---------- sync (v2) ----------
+  function syncTime(t) { return t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''; }
+  function syncWord() {
+    var i = SYNC.info();
+    return { ok: 'synced', syncing: 'syncing', offline: 'offline', error: 'problem', wrongkey: 'wrong key' }[i.state] || '';
+  }
+  function syncLabel() {
+    if (!SYNC || !SYNC.on()) return 'Saved on this device';
+    var i = SYNC.info();
+    if (i.state === 'ok') return 'Synced ' + syncTime(i.last);
+    if (i.state === 'syncing') return 'Syncing…';
+    if (i.state === 'offline') return i.pending ? 'Offline · ' + i.pending + ' waiting' : 'Offline · saved here';
+    return 'Sync problem';
+  }
+  function viewSync(sh) {
+    var i = SYNC.info(), on = i.on, b = sh.busy ? ' disabled' : '';
+    var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Sync between phones"><div class="top"><span class="serif tt">Sync between phones</span><button data-act="closesheet">Close</button></div>';
+    var msg = sh.msg ? '<p class="syncmsg" role="alert">' + esc(sh.msg) + '</p>' : '';
+    if (sh.step === 'join' && !on) {
+      return h + '<p class="syncp">On the first phone, open Sync between phones, tap Invite another phone and copy the code. Paste it here.</p>' +
+        '<label class="fld">Pairing code<textarea id="syncin" class="unlist" rows="3" placeholder="Paste the code here" autocomplete="off" autocapitalize="off" spellcheck="false">' + esc(sh.code || '') + '</textarea></label>' + msg +
+        '<p class="syncp">This phone then shows the shared list. Items that exist only on this phone are added to it.</p>' +
+        '<button class="primary" data-act="syncjoin"' + (sh.busy ? ' disabled' : '') + '>' + (sh.busy ? 'Joining…' : 'Join the shared list') + '</button>' +
+        '<button class="alt" data-act="syncback"' + b + '>Back</button></div>';
+    }
+    if (!on) {
+      return h + '<p class="syncp">Keep one list on two phones. Your list is locked on this phone before it is sent, so the server only stores scrambled data. The pairing code is the key: share it only in a private chat.</p>' +
+        '<p class="syncp">Sync works while the app is open. Without internet your changes wait on the phone and are sent later.</p>' + msg +
+        '<button class="primary" data-act="syncstart"' + b + '>' + (sh.busy ? 'Setting up…' : 'Start sharing on this phone') + '</button>' +
+        '<button class="alt" data-act="syncjoinform"' + b + '>Join with a pairing code</button></div>';
+    }
+    h += '<div class="syncst' + (i.state === 'ok' ? '' : ' bad') + '" role="status">' + esc({ ok: 'Synced', syncing: 'Syncing…', offline: 'Offline', error: 'Problem', wrongkey: 'Wrong key' }[i.state] || '') + (i.state === 'ok' && i.last ? ' · ' + esc(syncTime(i.last)) : '') + '</div>';
+    if (i.state === 'offline') h += '<p class="syncp">' + (i.pending ? i.pending + ' changes wait on this phone and are sent when the connection is back.' : 'Your list is saved on this phone and syncs when the connection is back.') + '</p>';
+    else if (i.err) h += '<p class="syncmsg">' + esc(i.err) + (i.state === 'wrongkey' ? ' Stop sharing here and join again with a new code.' : '') + '</p>';
+    else h += '<p class="syncp">Changes on either phone appear on the other within a few seconds while the app is open.</p>';
+    if (sh.step === 'invite') {
+      h += '<label class="fld">Pairing code<textarea id="synccode" class="unlist" readonly rows="3" aria-label="Pairing code">' + esc(SYNC.code()) + '</textarea></label>' +
+        '<p class="syncwarn">Anyone with this code can read and change your list. Send it only in a private chat. If it gets out, tap Stop sharing here and start again with a new code.</p>' +
+        '<button class="primary" data-act="synccopy">Copy code</button>' + (navigator.share ? '<button class="alt" data-act="syncshare">Share code…</button>' : '') +
+        '<button class="alt" data-act="syncinvite">Hide code</button>';
+    } else h += '<button class="alt" data-act="syncinvite">Invite another phone</button>';
+    h += '<button class="alt" data-act="syncnow">Sync now</button>' +
+      '<button class="del' + (sh.confirm ? ' arm' : '') + '" data-act="syncstop">' + (sh.confirm ? 'Tap again to stop sharing on this phone' : 'Stop sharing on this phone') + '</button>' +
+      (sh.confirm ? '<p class="syncp">Your list stays on this phone. The other phone keeps its own copy.</p>' : '');
+    return h + '</div>';
+  }
   function viewSheet() {
     if (U.confirmRm) { var n = selIds().filter(function (c) { return S.picked[c.id]; }).length; return '<button class="scrim" data-act="rmcancel" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Remove ticked items"><div class="top"><span class="serif tt">Remove ' + n + (n === 1 ? ' item' : ' items') + '?</span><button data-act="rmcancel">Cancel</button></div><p style="margin:4px 0 0;color:var(--text2);font-size:16px;line-height:1.4">They come off this week\'s list. They are not logged to History and stay in the catalogue.</p><button class="primary dangerbtn" data-act="rmconfirm">Remove ' + n + (n === 1 ? ' item' : ' items') + '</button></div>'; }
     var sh = U.sheet; if (!sh) return '';
+    if (sh.kind === 'sync') return viewSync(sh);
     if (sh.kind === 'unmatched') {
       var un = S.unmatched || [];
       return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Names I could not match"><div class="top"><span class="serif tt">Names I couldn\'t match</span><button data-act="closesheet">Close</button></div>' +
@@ -477,6 +529,26 @@
       if (owned.length) S.mealAdded[m.id] = owned; save(); U.tab = 'shop'; U.editing = false; say(n ? n + ' items added to Shop' : 'Everything is already on the list');
     },
     closesheet: function () { U.sheet = null; },
+    opensync: function () { U.sheet = { kind: 'sync', step: SYNC.on() ? 'on' : 'off', confirm: false, msg: '', busy: false, code: '' }; },
+    syncback: function () { U.sheet.step = 'off'; U.sheet.msg = ''; },
+    syncjoinform: function () { U.sheet.step = 'join'; U.sheet.msg = ''; },
+    syncstart: function () {
+      var sh = U.sheet; sh.busy = true; sh.msg = '';
+      SYNC.start().then(function () { sh.busy = false; sh.step = 'invite'; render(); }, function (e) { sh.busy = false; sh.msg = e.message; render(); });
+    },
+    syncjoin: function () {
+      var sh = U.sheet, el = document.getElementById('syncin'); if (el) sh.code = el.value;
+      sh.busy = true; sh.msg = '';
+      SYNC.join(sh.code).then(function () { sh.busy = false; sh.step = 'on'; say('Joined: this phone now shows the shared list'); render(); }, function (e) { sh.busy = false; sh.msg = e.message; render(); });
+    },
+    syncinvite: function () { U.sheet.step = U.sheet.step === 'invite' ? 'on' : 'invite'; },
+    synccopy: function () {
+      var ok = function () { say('Code copied'); render(); }, no = function () { say('Could not copy: press and hold the code to copy it'); render(); };
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(SYNC.code()).then(ok, no); else no(); } catch (e) { no(); }
+    },
+    syncshare: function () { try { navigator.share({ text: 'TiTi pairing code: ' + SYNC.code() }).catch(function () { /* cancelled */ }); } catch (e) { /* not available */ } },
+    syncnow: function () { SYNC.now(); },
+    syncstop: function () { var sh = U.sheet; if (!sh.confirm) { sh.confirm = true; return; } SYNC.stop(); U.sheet = null; say('Sharing stopped on this phone'); },
     openun: function () { U.sheet = { kind: 'unmatched', confirm: false }; },
     copyun: function () {
       var txt = unmatchedText();
@@ -530,6 +602,7 @@
       var b = document.getElementById('savebtn'); if (b) b.disabled = !sh.name.trim();
     } else if (t.id === 'psearch' && U.sheet) { U.sheet.pq = t.value; var pc = document.getElementById('pclr'); if (pc) pc.hidden = !t.value; var g = document.getElementById('pgrid'); if (g) g.innerHTML = gridHtml(U.sheet); }
     else if (t.id === 'salt' && U.sheet) U.sheet.alt = t.value;
+    else if (t.id === 'syncin' && U.sheet) U.sheet.code = t.value;
   });
   // Picture files that fail to load fall back to an emoji (the only place emoji are used).
   document.addEventListener('error', function (e) {
@@ -550,8 +623,49 @@
     d.addEventListener('animationend', function (e) { if (e.target === d) done(); });
     setTimeout(done, 3200);
   }
+  // ---------- sync bridge (v2): the list as small records, one per section, item, selection, meal setting and trip ----------
+  function indexOfId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return i; return -1; }
+  function toRecords() {
+    var r = {};
+    S.secs.forEach(function (s) { r['sec:' + s.id] = s; });
+    r.order = S.secs.map(function (s) { return s.id; });
+    S.items.forEach(function (c) { r['item:' + c.id] = c; });
+    Object.keys(S.sel).forEach(function (k) { r['sel:' + k] = S.sel[k]; });
+    Object.keys(S.picked).forEach(function (k) { if (S.picked[k]) r['picked:' + k] = true; });
+    Object.keys(S.mealAdded).forEach(function (k) { r['meal:' + k] = S.mealAdded[k]; });
+    Object.keys(S.mode).forEach(function (k) { r['mode:' + k] = S.mode[k]; });
+    S.history.forEach(function (h) { r['hist:' + h.ts] = h; });
+    return r;
+  }
+  function applyMany(list) {
+    var order = null;
+    list.forEach(function (x) {
+      var i = x.key.indexOf(':'), kind = i < 0 ? x.key : x.key.slice(0, i), id = i < 0 ? '' : x.key.slice(i + 1), v = x.v, at;
+      if (kind === 'sec') { at = indexOfId(S.secs, id); if (v && typeof v === 'object') { if (at < 0) S.secs.push(v); else S.secs[at] = v; } else if (at >= 0) S.secs.splice(at, 1); }
+      else if (kind === 'order') order = Array.isArray(v) ? v : null;
+      else if (kind === 'item') {
+        at = indexOfId(S.items, id);
+        if (v && typeof v === 'object') { if (at < 0) S.items.push(v); else S.items[at] = v; }
+        else if (at >= 0) { S.items.splice(at, 1); delete S.sel[id]; delete S.picked[id]; unown(id); }
+      }
+      else if (kind === 'sel') { if (v && typeof v === 'object') S.sel[id] = v; else delete S.sel[id]; }
+      else if (kind === 'picked') { if (v) S.picked[id] = true; else delete S.picked[id]; }
+      else if (kind === 'meal') { if (Array.isArray(v)) S.mealAdded[id] = v; else delete S.mealAdded[id]; }
+      else if (kind === 'mode') { if (typeof v === 'string') S.mode[id] = v; }
+      else if (kind === 'hist') { var ts = +id; S.history = S.history.filter(function (h) { return h.ts !== ts; }); if (v && typeof v === 'object') S.history.push(v); }
+    });
+    if (order) { var pos = {}; order.forEach(function (id, k) { pos[id] = k; }); S.secs = S.secs.map(function (s, k) { return [s, k]; }).sort(function (a, b) { return (pos[a[0].id] === undefined ? 1e6 + a[1] : pos[a[0].id]) - (pos[b[0].id] === undefined ? 1e6 + b[1] : pos[b[0].id]); }).map(function (p) { return p[0]; }); }
+    S.history.sort(function (a, b) { return b.ts - a.ts; });
+    index(); save(true);
+  }
+  if (SYNC) {
+    SYNC.bind({ records: toRecords, applyMany: applyMany, refresh: function () { render(); } });
+    var jm = /#join=([A-Za-z0-9_-]{43})/.exec(location.hash || '');
+    if (jm && !SYNC.on()) { U.sheet = { kind: 'sync', step: 'join', confirm: false, msg: '', busy: false, code: jm[1] }; try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ } }
+  }
   splash();
   render();
+  if (SYNC) SYNC.boot();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
   window.__TITI = { version: VERSION, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec };
 })();

@@ -162,3 +162,11 @@ nav button[aria-current=page] i{background:var(--accent)}
 .fld input[type=search]{padding-right:44px}
 .search .bl{flex:1;min-width:0;display:flex;gap:10px;align-items:center;height:100%}
 .fld>label{display:block}
+
+/* ---- sync between phones (v2) ---- */
+.syncp{margin:6px 0 10px;color:var(--text2);font-size:16px;line-height:1.4}
+.syncmsg{margin:8px 0;color:var(--danger);font-size:15px;line-height:1.4;font-weight:600}
+.syncwarn{margin:10px 0 4px;padding:10px 12px;border-radius:16px;border:1px solid var(--border);background:var(--soft);color:var(--text2);font-size:14px;line-height:1.4}
+.syncst{margin:6px 0;font-size:18px;font-weight:700;color:var(--accentText)}.syncst.bad{color:var(--danger)}
+.sheet .alt{display:block;margin-top:10px;width:100%;min-height:48px;border-radius:24px;border:1.5px solid var(--accent);background:var(--soft);color:var(--accentText);font-size:16px;font-weight:700;padding:6px 12px}
+.sheet .primary:disabled,.sheet .alt:disabled{opacity:.55}
