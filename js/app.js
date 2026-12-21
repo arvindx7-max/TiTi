@@ -1,7 +1,7 @@
 /* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
 'use strict';
 (function () {
-  var VERSION = 'v1.4.3';
+  var VERSION = 'v1.4.4';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -283,7 +283,7 @@
     }
     h += viewHome();
     var q = U.query.trim();
-    h += '<main><div class="search"><label class="box">' + I.search + '<input id="q" type="search" enterkeyhint="search" placeholder="Search any item..." aria-label="Search any item" value="' + esc(U.query) + '" autocomplete="off" autocapitalize="off">' + (U.query ? '<button type="button" class="clr" data-act="clearq" aria-label="Clear search"><span>' + I.clear + '</span></button>' : '') + '</label>' +
+    h += '<main><div class="search"><div class="box"><label class="bl">' + I.search + '<input id="q" type="search" enterkeyhint="search" placeholder="Search any item..." aria-label="Search any item" value="' + esc(U.query) + '" autocomplete="off" autocapitalize="off"></label>' + (U.query ? '<button type="button" class="clr" data-act="clearq" aria-label="Clear search"><span>' + I.clear + '</span></button>' : '') + '</div>' +
       '<button class="rbtn" data-act="add" aria-label="' + (q ? 'Add new item' : 'Add section') + '" style="box-shadow:var(--shadow)">' + I.plus + '</button>' +
       '<button class="rbtn' + (U.editing ? ' on' : '') + '" data-act="edit" aria-pressed="' + U.editing + '" aria-label="' + (U.editing ? 'Finish editing' : 'Edit') + '" style="box-shadow:var(--shadow)">' + I.pencil + '</button></div>';
     if (q) {
@@ -372,7 +372,7 @@
     var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="' + title + '"><div class="top"><span class="serif tt">' + title + '</span><button data-act="closesheet">Cancel</button></div>';
     h += '<div class="prev"><span class="big" id="bigpic">' + pic(cur) + '</span><label class="fld">Name<input id="sname" value="' + esc(sh.name) + '" maxlength="60" placeholder="' + (isItem ? 'e.g. Tomatoes' : 'e.g. Snacks') + '" autocomplete="off"></label></div>';
     h += '<div id="sugg">' + suggHtml(sh) + '</div>';
-    h += '<div class="lbl"><span>All pictures</span><span id="pichint">' + hint + '</span></div><label class="fld" style="margin-top:6px"><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search pictures</span><input id="psearch" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search pictures, e.g. snack, baby" autocomplete="off" autocapitalize="off"><button type="button" class="clr" id="pclr" data-act="clearpq" aria-label="Clear picture search"' + (sh.pq ? '' : ' hidden') + '><span>' + I.clear + '</span></button></label><div class="pgrid" id="pgrid">' + gridHtml(sh) + '</div>';
+    h += '<div class="lbl"><span>All pictures</span><span id="pichint">' + hint + '</span></div><div class="fld" style="margin-top:6px"><label><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search pictures</span><input id="psearch" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search pictures, e.g. snack, baby" autocomplete="off" autocapitalize="off"></label><button type="button" class="clr" id="pclr" data-act="clearpq" aria-label="Clear picture search"' + (sh.pq ? '' : ' hidden') + '><span>' + I.clear + '</span></button></div><div class="pgrid" id="pgrid">' + gridHtml(sh) + '</div>';
     if (isItem) {
       h += '<div id="unitsblk">' + unitsBlock(sh) + '</div>';
       h += '<label class="fld">Note (optional)<input id="salt" value="' + esc(sh.alt) + '" maxlength="80" placeholder="e.g. or blueberries"></label>';
@@ -505,6 +505,12 @@
     var t = e.target;
     if (t.dataset.qty) { var p = t.value.split('|'); S.sel[t.dataset.qty] = { q: parseFloat(p[0]), u: p[1] }; save(); render(); }
     else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; U.sheet.secAuto = false; U.sheet.secGuess = false; render(); }
+  });
+  app.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var t = e.target;
+    if (t.id === 'q' && U.query) { U.query = ''; U.focusQ = true; render(); }
+    else if (t.id === 'psearch' && U.sheet && U.sheet.pq) { U.sheet.pq = ''; U.focusP = true; render(); }
   });
   app.addEventListener('input', function (e) {
     var t = e.target;
