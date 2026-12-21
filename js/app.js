@@ -1,10 +1,11 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v3';
+  var VERSION = 'v4';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
+  var BILL = window.TITI_BILL, SCAN = window.TITI_SCAN || null;
 
   // ---------- helpers ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -102,7 +103,7 @@
     if (S.unmatched.length > 100) S.unmatched.shift();
   }
   function unmatchedText() { return (S.unmatched || []).map(function (x) { return x.n + (x.s ? ' (section)' : ''); }).join('\n'); }
-  function picOfItemStored(c) { return c.pic || autoPic(c.name) || 'generic-basket'; }
+  function picOfItemStored(c) { return c.pic || (PIC_IDS.indexOf(c.id) !== -1 ? c.id : '') || autoPic(c.name) || 'generic-basket'; }
   // The picture the sheet shows and saves: chosen, exact name match, loose suggestion, then the section's picture.
   function sheetPic(sh) {
     if (sh.pic) return sh.pic;
@@ -131,7 +132,7 @@
     return ids.map(function (p) { return '<button data-act="setpic" data-pic="' + p + '" aria-pressed="' + (sh.pic === p) + '" aria-label="Picture ' + p.replace(/-/g, ' ') + '">' + pic(p) + '</button>'; }).join('');
   }
   function secPicOf(id) { var s = secBy[id]; if (s && s.pic) return s.pic; for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i][0] === id) return SECTIONS[i][2]; return 'generic-basket'; }
-  function picOfItem(c) { return c.pic || autoPic(c.name) || secPicOf(c.sec) || 'generic-basket'; }
+  function picOfItem(c) { return c.pic || (PIC_IDS.indexOf(c.id) !== -1 ? c.id : '') || autoPic(c.name) || secPicOf(c.sec) || 'generic-basket'; }
   function picOfSec(s) { return s.pic || autoPic(s.name) || autoSecPic(s.name) || 'generic-basket'; }
   function pic(id) { return '<span class="pic" aria-hidden="true"><img src="img/' + esc(id) + '.webp" alt="" loading="lazy" decoding="async" data-pic="' + esc(id) + '"></span>'; }
   var FALLBACK_EMOJI = '🛒'; // last fallback, shown only when a picture file cannot be loaded
@@ -166,8 +167,8 @@
   var U = { tab: 'plan', section: null, query: '', editing: false, sheet: null, menu: false, flash: '', openDay: -1, sub: null };
   function fresh() {
     return { v: 1, secs: SECTIONS.map(function (s) { return { id: s[0], name: s[1], pic: s[2] }; }),
-      items: ITEMS.map(function (r) { return { id: r[0], name: r[1], sec: r[2], alt: r[3], alias: r[4], pic: r[0] }; }),
-      sel: {}, picked: {}, history: [], mode: { pizza: 'ready', burger: 'ready' }, mealAdded: {}, unmatched: [] };
+      items: ITEMS.map(function (r) { return { id: r[0], name: r[1], sec: r[2], alt: r[3], alias: r[4], pic: PIC_IDS.indexOf(r[0]) !== -1 ? r[0] : (r[5] || '') }; }),
+      sel: {}, picked: {}, history: [], mode: { pizza: 'ready', burger: 'ready' }, mealAdded: {}, unmatched: [], learn: {}, pref: { de: true } };
   }
   // New built-in sections and items (added in later versions) are merged into saved data once; deleted or edited ones are never touched.
   function mergeCatalogue(s) {
@@ -185,7 +186,7 @@
     ITEMS.forEach(function (r) {
       if (known.i.indexOf(r[0]) !== -1 || haveI[r[0]]) return;
       var sec = haveS[r[2]] ? r[2] : (haveS.other ? 'other' : s.secs[0].id);
-      s.items.push({ id: r[0], name: r[1], sec: sec, alt: r[3], alias: r[4], pic: r[0] });
+      s.items.push({ id: r[0], name: r[1], sec: sec, alt: r[3], alias: r[4], pic: PIC_IDS.indexOf(r[0]) !== -1 ? r[0] : (r[5] || '') });
       haveI[r[0]] = 1;
     });
     s.known = { s: SECTIONS.map(function (r) { return r[0]; }), i: ITEMS.map(function (r) { return r[0]; }) };
@@ -195,7 +196,7 @@
     try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
     if (!s || !s.secs || !s.items) s = fresh();
     mergeCatalogue(s);
-    s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' }; s.mealAdded = s.mealAdded || {}; s.unmatched = s.unmatched || [];
+    s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' }; s.mealAdded = s.mealAdded || {}; s.unmatched = s.unmatched || []; s.learn = s.learn || {}; s.pref = s.pref || { de: true };
     return s;
   }
   function save(quiet) {
@@ -210,6 +211,7 @@
 
   // ---------- icons ----------
   var I = {
+    coin: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.6 0-2.7.8-2.7 2s1 1.7 2.7 2 2.7.8 2.7 2-1.1 2-2.7 2c-1.2 0-2.2-.4-2.8-1.2M12 6.5V8m0 8v1.5"/></svg>',
     clear: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     pencil: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
@@ -242,7 +244,8 @@
   function mealOnly(m) { var keep = {}; Object.keys(S.mealAdded).forEach(function (k) { if (k !== m.id) S.mealAdded[k].forEach(function (x) { keep[x] = true; }); }); return mealIds(m).filter(function (i) { return !keep[i]; }); }
   function mealIds(m) { return (S.mealAdded[m.id] || []).filter(function (i) { return S.sel[i]; }); }
   function setSel(c, on) { if (on) { if (!S.sel[c.id]) { var d = smartDefault(c); S.sel[c.id] = { q: d.q, u: d.u }; } } else { delete S.sel[c.id]; delete S.picked[c.id]; unown(c.id); } }
-  function matches(c, q) { var n = norm(q); return norm(c.name).indexOf(n) !== -1 || norm(c.alias).indexOf(n) !== -1 || norm(c.alt).indexOf(n) !== -1; }
+  function deOf(c) { return c.de !== undefined ? c.de : (DE[c.id] || ''); }
+  function matches(c, q) { var n = norm(q); return norm(c.name).indexOf(n) !== -1 || norm(c.alias).indexOf(n) !== -1 || norm(c.alt).indexOf(n) !== -1 || norm(deOf(c)).indexOf(n) !== -1; }
   function tint(i) { var t = TINTS[i % TINTS.length]; return '--tbg:' + t[0] + ';--tb:' + t[1] + ';--tbgd:' + t[2] + ';--tbd:' + t[3]; }
   function tintDark(i) { var t = TINTS[i % TINTS.length]; return t; }
 
@@ -257,10 +260,10 @@
       '</div>' + (opts.sub ? '<span class="sub">' + esc(opts.sub) + '</span>' : '') + '</header>';
   }
   function rowItem(c, showSec) {
-    var on = !!S.sel[c.id], sub = c.alt || '', ed = !!U.editing; // in edit mode the pencil is the action: no tick box, no highlight
+    var on = !!S.sel[c.id], sub = c.alt || '', ed = !!U.editing, de = S.pref.de !== false ? deOf(c) : ''; // in edit mode the pencil is the action: no tick box, no highlight
     if (showSec && secBy[c.sec]) sub = (sub ? sub + ' · ' : '') + secBy[c.sec].name;
     var h = '<div class="irow' + (on && !ed ? ' on' : '') + '" data-row="' + esc(c.id) + '">' + (ed ? '' : '<button class="chk" data-act="toggle" data-id="' + esc(c.id) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Remove ' : 'Add ') + esc(c.name) + (on ? ' from this week' : ' to this week') + '"><span>' + (on ? I.check : '') + '</span></button>') +
-      '<div class="tx"><div class="nm">' + esc(c.name) + '</div>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
+      '<div class="tx"><div class="nm">' + esc(c.name) + '</div>' + (de ? '<div class="de">' + esc(de) + '</div>' : '') + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
     if (U.editing) h += '<button class="ebtn" data-act="edititem" data-id="' + esc(c.id) + '" aria-label="Edit ' + esc(c.name) + '">' + I.pencil + '</button>';
     else if (on) h += qtySelect(c);
     return h + pic(picOfItem(c)) + '</div>';
@@ -307,7 +310,6 @@
       var items = secItems(s.id), on = items.filter(function (c) { return S.sel[c.id]; }).length;
       return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span class="tx"><span class="nm">' + esc(s.name) + '</span><span class="ct">' + items.length + (items.length === 1 ? ' item' : ' items') + (on && !U.editing ? '<span class="on">' + on + ' this week</span>' : '') + '</span></span>' + (U.editing ? I.pencil : '') + '</button>';
     }).join('') + '</div>';
-    if (!U.editing && S.unmatched && S.unmatched.length) h += '<button class="unmbtn" data-act="openun">Names I couldn\'t match (' + S.unmatched.length + ')</button>';
     return h + '</main>';
   }
   function viewShop() {
@@ -315,13 +317,14 @@
     h += '<main>';
     if (!all.length) h += '<div class="empty">' + pic('generic-basket') + 'Nothing to buy yet. Choose items in Plan or add a meal, and they appear here.</div>';
     else {
+      h += costLine(all);
       h += '<div class="prog">' + ring(92, st.n ? st.done / st.n : 0, st.done + '/' + st.n, 'shopped') + '<div class="r"><div class="l"><span>Items Shopped</span><span>' + (st.n - st.done) + ' left</span></div><div class="bar"><i style="width:' + (st.n ? 100 * st.done / st.n : 0) + '%"></i></div><button class="primary" data-act="mark"' + (st.done ? '' : ' disabled') + '>Mark as Shopped</button></div></div>';
       S.secs.forEach(function (s) {
         var rows = all.filter(function (c) { return c.sec === s.id; });
         if (!rows.length) return;
         h += '<div class="secl">' + esc(s.name) + '</div><div class="list" style="margin-top:6px">' + rows.map(function (c) {
           var p = !!S.picked[c.id];
-          return '<button class="srow" data-act="pick" data-id="' + esc(c.id) + '" aria-pressed="' + p + '"><span class="cb">' + (p ? I.check : '') + '</span><span class="tx"><span class="nm">' + esc(c.name) + '<span class="q">' + esc(qtyLabel(c.id)) + '</span></span>' + (c.alt ? '<span class="sub" style="display:block">' + esc(c.alt) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>';
+          return '<button class="srow" data-act="pick" data-id="' + esc(c.id) + '" aria-pressed="' + p + '"><span class="cb">' + (p ? I.check : '') + '</span><span class="tx"><span class="nm">' + esc(c.name) + '<span class="q">' + esc(qtyLabel(c.id)) + '</span></span>' + (S.pref.de !== false && deOf(c) ? '<span class="de" style="display:block">' + esc(deOf(c)) + '</span>' : '') + (c.alt ? '<span class="sub" style="display:block">' + esc(c.alt) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>';
         }).join('') + '</div>';
       });
     }
@@ -346,21 +349,31 @@
     return h + '</main>';
   }
   var DAYF = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
+  function h_sub(d) { return d.bill || d.shop ? tripSub(d) : ''; }
   function viewHistory() {
     var h = viewPageHead('History').replace('data-act="back"', 'data-act="settingsback"') + '<main>';
     if (!S.history.length) h += '<div class="empty">' + pic('generic-bag') + 'No trips yet. When you tap Mark as Shopped, the trip is saved here by date.</div>';
     S.history.forEach(function (d, i) {
       var dt = new Date(d.ts), open = U.openDay === i;
-      h += '<div class="hday"><button data-act="day" data-i="' + i + '" aria-expanded="' + open + '"><span class="badge"><span class="m">' + esc(dt.toLocaleDateString('en-GB', { month: 'short' })) + '</span><span class="dd">' + dt.getDate() + '</span></span><span class="tx"><span class="dt">' + esc(dt.toLocaleDateString('en-GB', DAYF)) + '</span><span class="strip">' + d.items.slice(0, 6).map(function (x) { return pic(x[2]); }).join('') + '</span></span>' + I.chev + '</button>';
-      if (open) h += '<div class="body">' + esc(d.items.map(function (x) { return x[0] + ' ' + fmtQty(x[1], x[3]); }).join(' · ')) + '<button class="primary" data-act="again" data-i="' + i + '">Buy again</button></div>';
+      h += '<div class="hday"><button data-act="day" data-i="' + i + '" aria-expanded="' + open + '"><span class="badge"><span class="m">' + esc(dt.toLocaleDateString('en-GB', { month: 'short' })) + '</span><span class="dd">' + dt.getDate() + '</span></span><span class="tx"><span class="dt">' + esc(dt.toLocaleDateString('en-GB', DAYF)) + '</span>' + (h_sub(d) ? '<span class="tsub">' + h_sub(d) + '</span>' : '') + '<span class="strip">' + d.items.slice(0, 6).map(function (x) { return pic(x[2]); }).join('') + '</span></span>' + I.chev + '</button>';
+      if (open) h += '<div class="body">' + (d.bill ? viewBillDay(d, i) : esc(d.items.map(function (x) { return x[0] + ' ' + fmtQty(x[1], x[3]); }).join(' · ')) + '<button class="primary alt2" data-act="addbill" data-i="' + i + '">Add bill</button>') + '<button class="primary" data-act="again" data-i="' + i + '">Buy again</button></div>';
       h += '</div>';
     });
     return h + '</main>';
   }
   function viewSettings() {
     if (U.sub === 'history') return viewHistory();
+    if (U.sub === 'bill' && U.bill) return viewBill();
+    if (U.sub === 'spend') return viewSpending();
+    if (U.sub === 'prices') return viewPrices();
     var n = S.history.length, h = '<header class="pagehead"><div class="row"><span class="sp"></span><h1 class="serif">Settings</h1><span class="sp"></span></div></header><main>';
     h += '<div class="setsec">Your data</div><button class="setrow" data-act="openhist"><span class="ic">' + I.hist + '</span><span class="tx"><b>History</b><small>' + (n ? n + (n === 1 ? ' trip' : ' trips') + ' · Buy again' : 'No trips yet') + '</small></span><span class="ch">' + I.right + '</span></button>';
+    var nb = S.history.filter(function (t) { return t.bill; }).length, un = (S.unmatched || []).length, de = S.pref.de !== false;
+    h += '<button class="setrow" data-act="openspend"><span class="ic">' + I.coin + '</span><span class="tx"><b>Spending</b><small>' + (nb ? nb + (nb === 1 ? ' bill' : ' bills') + ' · per month and section' : 'Add a bill to a trip first') + '</small></span><span class="ch">' + I.right + '</span></button>';
+    h += '<button class="setrow" data-act="openprices"><span class="ic">' + I.coin + '</span><span class="tx"><b>Price history</b><small>Last prices and trend per item</small></span><span class="ch">' + I.right + '</span></button>';
+    h += '<div class="setsec">Words</div><button class="setrow" data-act="detoggle" role="switch" aria-checked="' + de + '"><span class="ic">' + I.sync + '</span><span class="tx"><b>Show German names</b><small>A German word under each item name</small></span><span class="sw' + (de ? ' on' : '') + '" aria-hidden="true"><i></i></span></button>';
+    h += '<button class="setrow" data-act="openun"><span class="ic">' + I.pencil + '</span><span class="tx"><b>Names I couldn\'t match</b><small>' + (un ? un + (un === 1 ? ' name' : ' names') + ' without a picture' : 'Nothing waiting') + '</small></span><span class="ch">' + I.right + '</span></button>';
+    h += '<div class="setsec">Backup</div><button class="setrow" data-act="openbackup"><span class="ic">' + I.hist + '</span><span class="tx"><b>Backup and restore</b><small>One file, locked with a passphrase</small></span><span class="ch">' + I.right + '</span></button>';
     if (SYNC && SYNC.configured()) {
       var on = SYNC.on(), sub = on ? syncLabel() : 'Not shared yet';
       h += '<div class="setsec">Sync</div><button class="setrow" data-act="opensync"><span class="ic">' + I.sync + '</span><span class="tx"><b>Sync between phones</b><small>' + esc(sub) + '</small></span><span class="ch">' + I.right + '</span></button>';
@@ -422,6 +435,9 @@
     if (U.confirmRm) { var n = selIds().filter(function (c) { return S.picked[c.id]; }).length; return '<button class="scrim" data-act="rmcancel" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Remove ticked items"><div class="top"><span class="serif tt">Remove ' + n + (n === 1 ? ' item' : ' items') + '?</span><button data-act="rmcancel">Cancel</button></div><p style="margin:4px 0 0;color:var(--text2);font-size:16px;line-height:1.4">They come off this week\'s list. They are not logged to History and stay in the catalogue.</p><button class="primary dangerbtn" data-act="rmconfirm">Remove ' + n + (n === 1 ? ' item' : ' items') + '</button></div>'; }
     var sh = U.sheet; if (!sh) return '';
     if (sh.kind === 'sync') return viewSync(sh);
+    if (sh.kind === 'line' && U.bill) return viewLineSheet(sh);
+    if (sh.kind === 'price') return priceSheet(sh);
+    if (sh.kind === 'backup') return viewBackup(sh);
     if (sh.kind === 'unmatched') {
       var un = S.unmatched || [];
       return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Names I could not match"><div class="top"><span class="serif tt">Names I couldn\'t match</span><button data-act="closesheet">Close</button></div>' +
@@ -439,6 +455,8 @@
     h += '<div class="lbl"><span>All pictures</span><span id="pichint">' + hint + '</span></div><div class="fld" style="margin-top:6px"><label><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search pictures</span><input id="psearch" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search pictures, e.g. snack, baby" autocomplete="off" autocapitalize="off"></label><button type="button" class="clr" id="pclr" data-act="clearpq" aria-label="Clear picture search"' + (sh.pq ? '' : ' hidden') + '><span>' + I.clear + '</span></button></div><div class="pgrid" id="pgrid">' + gridHtml(sh) + '</div>';
     if (isItem) {
       h += '<div id="unitsblk">' + unitsBlock(sh) + '</div>';
+      h += '<label class="fld">German name<input id="sde" value="' + esc(sh.de || '') + '" maxlength="60" placeholder="e.g. Tomaten" autocomplete="off"></label>';
+      h += '<label class="fld"><span>German words used to match bills</span><input id="swords" value="' + esc(sh.words || '') + '" maxlength="120" placeholder="e.g. tomaten tomate" autocomplete="off" autocapitalize="off"></label>';
       h += '<label class="fld">Note (optional)<input id="salt" value="' + esc(sh.alt) + '" maxlength="80" placeholder="e.g. or blueberries"></label>';
       h += '<label class="fld"><span id="sechint">Section' + (sh.secGuess ? ' · guessed from the name' : '') + '</span><select id="ssec">' + S.secs.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === sh.sec ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select></label>';
     }
@@ -468,7 +486,7 @@
   function shoppedFlow() {
     var picked = selIds().filter(function (c) { return S.picked[c.id]; });
     if (!picked.length) return;
-    S.history.unshift({ ts: Date.now(), items: picked.map(function (c) { return [c.name, S.sel[c.id].q, picOfItem(c), S.sel[c.id].u]; }) });
+    S.history.unshift({ ts: Date.now(), items: picked.map(function (c) { return [c.name, S.sel[c.id].q, picOfItem(c), S.sel[c.id].u, c.id]; }) });
     picked.forEach(function (c) { delete S.sel[c.id]; delete S.picked[c.id]; unown(c.id); });
     save(); say('Logged to History · ' + picked.length + ' items');
   }
@@ -478,7 +496,7 @@
   }
   function openItemSheet(c) {
     var def = U.section || (secBy.other ? 'other' : S.secs[0] && S.secs[0].id);
-    U.sheet = c ? { kind: 'item', id: c.id, name: c.name, alt: c.alt || '', sec: c.sec, pic: c.auto ? '' : (c.pic || ''), units: c.units || null, confirm: false } : { kind: 'item', id: null, name: U.query.trim(), alt: '', sec: def, pic: '', units: null, confirm: false, secAuto: !U.section };
+    U.sheet = c ? { kind: 'item', id: c.id, name: c.name, de: deOf(c), words: c.alias || '', alt: c.alt || '', sec: c.sec, pic: c.auto ? '' : (c.pic || ''), units: c.units || null, confirm: false } : { kind: 'item', id: null, name: U.query.trim(), de: '', words: '', alt: '', sec: def, pic: '', units: null, confirm: false, secAuto: !U.section };
     if (!c && U.sheet.secAuto) { var g = guessSec(U.sheet.name); if (g) { U.sheet.sec = g; U.sheet.secGuess = true; } }
   }
   function openSecSheet(s) { U.sheet = s ? { kind: 'section', id: s.id, name: s.name, pic: s.auto ? '' : (s.pic || ''), confirm: false } : { kind: 'section', id: null, name: '', pic: '', confirm: false }; }
@@ -488,9 +506,11 @@
       if (sh.id) { var s = secBy[sh.id]; s.name = name; s.pic = sheetPic(sh); s.auto = !sh.pic; }
       else { S.secs.push({ id: uid('s'), name: name, pic: sheetPic(sh), auto: !sh.pic }); noteUnmatched(name, true); }
     } else {
-      var rec = { name: name, sec: sh.sec, alt: sh.alt.trim(), pic: sheetPic(sh), auto: !sh.pic, units: sh.units && sh.units.length ? sh.units : undefined };
-      if (sh.id) { Object.assign(itemBy[sh.id], rec); if (!rec.units) delete itemBy[sh.id].units; var cs = S.sel[sh.id]; if (cs && unitsFor(itemBy[sh.id]).indexOf(cs.u) === -1) { var d = smartDefault(itemBy[sh.id]); S.sel[sh.id] = { q: d.q, u: d.u }; } }
-      else { rec.id = uid('i'); rec.alias = ''; S.items.push(rec); noteUnmatched(name, false); if (U.query) U.query = ''; }
+      var wl = BILL.norm((sh.words || '').replace(/[^A-Za-zÄÖÜäöüß ]+/g, ' ')).replace(/\s+/g, ' ').trim();
+      var rec = { name: name, de: (sh.de || '').trim(), alias: wl, sec: sh.sec, alt: sh.alt.trim(), pic: sheetPic(sh), auto: !sh.pic, units: sh.units && sh.units.length ? sh.units : undefined };
+      if (sh.id && rec.de === (DE[sh.id] || '')) delete rec.de;
+      if (sh.id) { Object.assign(itemBy[sh.id], rec); if (rec.de === undefined) delete itemBy[sh.id].de; if (!rec.units) delete itemBy[sh.id].units; var cs = S.sel[sh.id]; if (cs && unitsFor(itemBy[sh.id]).indexOf(cs.u) === -1) { var d = smartDefault(itemBy[sh.id]); S.sel[sh.id] = { q: d.q, u: d.u }; } }
+      else { rec.id = uid('i'); S.items.push(rec); noteUnmatched(name, false); if (U.query) U.query = ''; }
     }
     index(); save(); U.sheet = null; say('Saved');
   }
@@ -502,6 +522,217 @@
       S.items = S.items.filter(function (c) { return c.sec !== sh.id; }); S.secs = S.secs.filter(function (s) { return s.id !== sh.id; });
     } else { delete S.sel[sh.id]; delete S.picked[sh.id]; unown(sh.id); S.items = S.items.filter(function (c) { return c.id !== sh.id; }); }
     index(); save(); say(sh.kind === 'section' ? 'Section deleted' : 'Item deleted'); U.sheet = null;
+  }
+  // ---------- v4: prices, bills, spending, backup ----------
+  function eur(v) { try { return v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }); } catch (e) { return (Math.round(v * 100) / 100).toFixed(2) + ' EUR'; } }
+  function cleanWords(s) { return String(s || '').replace(/[^A-Za-zÄÖÜäöüß ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function candidates() {
+    return S.items.map(function (c) {
+      var w = [cleanWords(c.name)], d = cleanWords(deOf(c));
+      if (d) w.push(d);
+      cleanWords(c.alias).split(' ').forEach(function (x) { if (x) w.push(x); });
+      return { id: c.id, words: w.filter(Boolean) };
+    });
+  }
+  var BU = { pc: ['pc', 1], pack: ['pc', 1], kg: ['kg', 1], g: ['kg', 0.001], L: ['L', 1] };
+  function priceList(id) {
+    var out = [];
+    S.history.forEach(function (h) {
+      if (!h.bill) return;
+      h.bill.lines.forEach(function (l) { if (l.id === id && l.kind === 'item' && l.qty > 0) out.push({ ts: h.ts, up: l.price / l.qty, u: l.unit, price: l.price, qty: l.qty }); });
+    });
+    return out;
+  }
+  function lastUp(id, bu) { var l = priceList(id); for (var i = 0; i < l.length; i++) if (l[i].u === bu) return l[i]; return null; }
+  function costLine(all) {
+    var sum = 0, miss = 0, any = false;
+    S.history.forEach(function (h) { if (h.bill) any = true; });
+    if (!any) return '';
+    all.forEach(function (c) {
+      var s = S.sel[c.id], m = BU[s.u], p = m ? lastUp(c.id, m[0]) : null;
+      if (p) sum += p.up * s.q * m[1]; else miss++;
+    });
+    return '<div class="cost" role="status"><span>Estimated cost</span><b>' + esc(eur(sum)) + '</b><small>From your last bills' + (miss ? ' · ' + miss + (miss === 1 ? ' item has' : ' items have') + ' no price yet' : '') + '</small></div>';
+  }
+  function titleCase(s) { return s.toLowerCase().replace(/(^|\s)([a-zäöü])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
+  function tripIdOf(x) { if (x[4]) return x[4]; var k = norm(x[0]); for (var i = 0; i < S.items.length; i++) if (norm(S.items[i].name) === k) return S.items[i].id; return null; }
+  function readBill() {
+    var b = U.bill, r = BILL.parseBill(b.text || ''), cands = candidates();
+    if (!r.lines.length) { b.msg = 'No bill lines found. Try the scan again with more light, or paste the text.'; return; }
+    b.lines = r.lines.map(function (l) {
+      var o = { till: l.name, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind, flags: l.flags || [], id: null, how: 'none', cands: [], skip: false, isNew: false, newName: '', user: false };
+      if (l.kind === 'item') { var m = BILL.matchName(l.name, cands, S.learn); o.id = m.id; o.how = m.how; o.cands = m.cands; }
+      return o;
+    });
+    b.total = r.total; b.sum = r.sum; b.ok = r.ok; b.step = 'check'; b.msg = '';
+  }
+  function lineNeedsCheck(l) { return l.kind === 'item' && !l.skip && !l.isNew && (!l.id || l.flags.length > 0 && !l.checked); }
+  function saveBill() {
+    var b = U.bill, h = S.history[b.i]; if (!h) return;
+    var planned = {}; h.items.forEach(function (x) { var id = tripIdOf(x); if (id) planned[id] = true; });
+    var lines = [], n = 0;
+    b.lines.forEach(function (l) {
+      if (l.skip) return;
+      var o = { till: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind };
+      if (l.kind === 'item') {
+        if (l.isNew) {
+          var sec = guessSec(l.newName) || (secBy.other ? 'other' : S.secs[0].id);
+          var c = { id: uid('i'), name: l.newName, de: '', alias: '', sec: sec, alt: '', pic: '', auto: true };
+          S.items.push(c); index(); noteUnmatched(c.name, false); l.id = c.id; l.user = true; n++;
+        }
+        if (l.id) { o.id = l.id; o.extra = !planned[l.id]; if (l.user) S.learn[BILL.keyOf(l.till)] = l.id; } else o.extra = true;
+      }
+      lines.push(o);
+    });
+    var total = b.total != null ? b.total : b.sum;
+    h.bill = { total: total, lines: lines, at: Date.now() };
+    h.shop = (b.shop || '').trim().slice(0, 40) || undefined; if (h.shop === undefined) delete h.shop;
+    var i = b.i; U.bill = null; U.sub = 'history'; U.openDay = i;
+    save(); say('Bill saved' + (n ? ' · ' + n + (n === 1 ? ' new item' : ' new items') : ''));
+  }
+  function billTrip(h) {
+    var bill = h.bill, lines = bill.lines.filter(function (l) { return l.kind === 'item'; }), used = {}, rows = { bought: [], extra: [], not: [] }, other = 0;
+    bill.lines.forEach(function (l) { if (l.kind !== 'item') other += l.price; });
+    var byId = {}; lines.forEach(function (l) { if (l.id) (byId[l.id] = byId[l.id] || []).push(l); });
+    h.items.forEach(function (x) {
+      var id = tripIdOf(x), ls = id ? byId[id] : null;
+      if (ls) { used[id] = true; var q = 0, p = 0; ls.forEach(function (l) { q += l.qty; p += l.price; }); rows.bought.push({ name: x[0], pic: x[2], pq: x[1], pu: x[3], q: q, u: ls[0].unit, p: p }); }
+      else rows.not.push({ name: x[0], pic: x[2], id: id, pq: x[1], pu: x[3] });
+    });
+    lines.forEach(function (l) { if (!l.id || !used[l.id]) { var c = l.id ? itemBy[l.id] : null; rows.extra.push({ name: c ? c.name : l.till, pic: c ? picOfItem(c) : 'generic-bag', q: l.qty, u: l.unit, p: l.price }); } });
+    return { rows: rows, other: other, total: bill.total };
+  }
+  function tripSub(h) { return (h.shop ? esc(h.shop) + ' · ' : '') + (h.bill ? esc(eur(h.bill.total)) : ''); }
+  function viewBillDay(h, i) {
+    var t = billTrip(h), r = t.rows, s = '<div class="bsum"><b>' + esc(eur(t.total)) + '</b> total' + (h.shop ? ' · ' + esc(h.shop) : '') + '</div>';
+    function row(x, mid) { return '<div class="brow">' + pic(x.pic) + '<span class="tx"><span class="nm">' + esc(x.name) + '</span><small>' + mid + '</small></span>' + (x.p != null ? '<b>' + esc(eur(x.p)) + '</b>' : '') + (x.id !== undefined ? '<button class="keep" data-act="keepon" data-id="' + esc(x.id || '') + '" data-i="' + i + '" data-n="' + esc(x.name) + '">Keep on list</button>' : '') + '</div>'; }
+    if (r.bought.length) s += '<div class="secl">Bought as planned</div>' + r.bought.map(function (x) { return row(x, 'planned ' + esc(fmtQty(x.pq, x.pu)) + ' → bought ' + esc(fmtQty(x.q, x.u))); }).join('');
+    if (r.extra.length) s += '<div class="secl">Extra, not planned</div>' + r.extra.map(function (x) { return row(x, esc(fmtQty(x.q, x.u))); }).join('');
+    if (r.not.length) s += '<div class="secl">Not bought</div>' + r.not.map(function (x) { return row(x, 'planned ' + esc(fmtQty(x.pq, x.pu)) + ' · not on the bill'); }).join('');
+    if (t.other) s += '<div class="bsum2">Deposit and discounts: ' + esc(eur(t.other)) + '</div>';
+    return s + '<button class="del' + (U.rmBill === i ? ' arm' : '') + '" data-act="rmbill" data-i="' + i + '">' + (U.rmBill === i ? 'Tap again to remove this bill' : 'Remove this bill') + '</button>';
+  }
+  function viewBill() {
+    var b = U.bill, h = S.history[b.i], dt = h ? new Date(h.ts).toLocaleDateString('en-GB', DAYF) : '';
+    var hd = viewPageHead('Add bill', { sub: dt }).replace('data-act="back"', 'data-act="billback"') + '<main>';
+    if (b.step === 'input') {
+      hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Test Shop One" autocomplete="off"></label>';
+      hd += '<p class="syncp">Scan the bill with the camera. The picture is read on this phone and thrown away. It is not saved to Photos and never sent anywhere.</p>';
+      hd += '<button class="primary" data-act="scanbill"' + (SCAN && SCAN.supported() ? '' : ' disabled') + '>Scan bill</button>';
+      if (!(SCAN && SCAN.supported())) hd += '<p class="syncp">Scanning is not available here. Paste the bill text instead.</p>';
+      hd += '<div class="lbl"><span>Or paste the bill text</span></div><textarea id="billtext" class="unlist" rows="6" placeholder="Paste the bill text here" autocomplete="off" autocapitalize="off" spellcheck="false">' + esc(b.text || '') + '</textarea>';
+      if (b.msg) hd += '<p class="syncmsg" role="alert">' + esc(b.msg) + '</p>';
+      return hd + '<button class="alt" data-act="readbill" style="width:100%;display:block">Read pasted text</button></main>';
+    }
+    var chk = b.lines.filter(lineNeedsCheck), good = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip && !lineNeedsCheck(l); }), oth = b.lines.filter(function (l) { return l.kind !== 'item'; });
+    hd += '<div class="bsum"><b>' + (b.total != null ? esc(eur(b.total)) : 'No total found') + '</b>' + (b.ok ? ' · lines add up' : b.total != null ? ' · lines add up to ' + esc(eur(b.sum)) + ', check them' : '') + '</div>';
+    function lrow(l) {
+      var k = b.lines.indexOf(l), c = l.id ? itemBy[l.id] : null, to = l.isNew ? 'New item: ' + l.newName : c ? c.name : 'Choose item';
+      return '<button class="brow" data-act="pickline" data-k="' + k + '">' + pic(c ? picOfItem(c) : 'generic-bag') + '<span class="tx"><span class="nm">' + esc(l.till) + '</span><small>→ ' + esc(to) + ' · ' + esc(l.qty != null ? fmtQty(l.qty, l.unit) : '') + '</small></span><b>' + esc(eur(l.price)) + '</b></button>';
+    }
+    if (chk.length) hd += '<div class="secl">Please check (' + chk.length + ')</div>' + chk.map(lrow).join('');
+    if (good.length) hd += '<div class="secl">Looks right (' + good.length + ')</div>' + good.map(lrow).join('');
+    if (oth.length) hd += '<div class="secl">Deposit and discounts</div>' + oth.map(function (l) { return '<div class="brow"><span class="tx"><span class="nm">' + esc(l.name || l.till) + '</span></span><b>' + esc(eur(l.price)) + '</b></div>'; }).join('');
+    return hd + '<button class="primary" data-act="savebill" style="width:100%;margin-top:16px">Save bill' + (chk.length ? ' (' + chk.length + ' to check)' : '') + '</button><button class="alt" data-act="billagain" style="width:100%;display:block">Back</button></main>';
+  }
+  function pickResults(sh) {
+    var l = U.bill.lines[sh.k], q = norm(sh.pq || ''), list;
+    if (q) list = S.items.filter(function (c) { return matches(c, sh.pq); }).slice(0, 12);
+    else list = (l.cands || []).map(function (id) { return itemBy[id]; }).filter(Boolean);
+    return list.map(function (c) { return '<button class="srow" data-act="setline" data-id="' + esc(c.id) + '"><span class="tx"><span class="nm">' + esc(c.name) + '</span>' + (deOf(c) ? '<span class="de" style="display:block">' + esc(deOf(c)) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>'; }).join('') || '<p class="syncp">' + (q ? 'No item found. Use New item below.' : 'No suggestion. Search for the item, or add it as new.') + '</p>';
+  }
+  function viewLineSheet(sh) {
+    var l = U.bill.lines[sh.k];
+    return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Choose item"><div class="top"><span class="serif tt">Which item is this?</span><button data-act="closesheet">Done</button></div>' +
+      '<p class="syncp"><b>' + esc(l.till) + '</b></p>' +
+      '<label class="fld">Search your items<input id="pickq" type="search" value="' + esc(sh.pq || '') + '" placeholder="e.g. tomatoes or Tomaten" autocomplete="off" autocapitalize="off"></label>' +
+      '<div class="list" id="pickres" style="margin-top:10px">' + pickResults(sh) + '</div>' +
+      '<button class="alt" data-act="newline">New item “' + esc(titleCase(BILL.tokensOf(l.till).join(' ')) || l.till) + '”</button>' +
+      '<div class="two"><label class="fld">Quantity<input id="lq" inputmode="decimal" value="' + esc(l.qty != null ? String(l.qty).replace('.', ',') : '') + '"></label><label class="fld">Price (EUR)<input id="lp" inputmode="decimal" value="' + esc(String(l.price).replace('.', ',')) + '"></label></div>' +
+      '<button class="alt" data-act="okline">The name is right, the numbers are checked</button>' +
+      '<button class="del" data-act="skipline">Not food: leave out “' + esc(l.till.slice(0, 30)) + '”</button></div>';
+  }
+  function priceSheet(sh) {
+    var c = itemBy[sh.id], l = priceList(sh.id).slice(0, 8).reverse(), units = {};
+    l.forEach(function (x) { units[x.u] = (units[x.u] || 0) + 1; });
+    var u = Object.keys(units).sort(function (a, b) { return units[b] - units[a]; })[0], pts = l.filter(function (x) { return x.u === u; });
+    var min = Math.min.apply(null, pts.map(function (p) { return p.up; })), max = Math.max.apply(null, pts.map(function (p) { return p.up; })), W = 300, H = 110, svg = '';
+    if (pts.length > 1) {
+      var d = pts.map(function (p, k) { return Math.round(10 + k * (W - 20) / (pts.length - 1)) + ',' + Math.round(H - 12 - (max === min ? 0.5 : (p.up - min) / (max - min)) * (H - 24)); });
+      svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="pchart" role="img" aria-label="Price trend"><polyline points="' + d.join(' ') + '" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' + d.map(function (p) { var xy = p.split(','); return '<circle cx="' + xy[0] + '" cy="' + xy[1] + '" r="4" fill="currentColor"/>'; }).join('') + '</svg>';
+    }
+    return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Price history"><div class="top"><span class="serif tt">' + esc(c ? c.name : 'Item') + '</span><button data-act="closesheet">Close</button></div>' + svg +
+      '<div class="list" style="margin-top:10px">' + priceList(sh.id).slice(0, 12).map(function (x) { return '<div class="brow"><span class="tx"><span class="nm">' + esc(new Date(x.ts).toLocaleDateString('en-GB', DAYF)) + '</span><small>' + esc(fmtQty(x.qty, x.u)) + '</small></span><b>' + esc(eur(x.up)) + ' / ' + esc(x.u) + '</b></div>'; }).join('') + '</div></div>';
+  }
+  function viewPrices() {
+    var h = viewPageHead('Price history').replace('data-act="back"', 'data-act="settingsback"') + '<main>', rows = [];
+    S.items.forEach(function (c) { var l = priceList(c.id); if (l.length) rows.push({ c: c, l: l }); });
+    if (!rows.length) return h + '<div class="empty">' + pic('generic-bag') + 'No prices yet. Add a bill to a trip in History and the prices show up here.</div></main>';
+    rows.sort(function (a, b) { return a.c.name < b.c.name ? -1 : 1; });
+    return h + '<div class="list" style="margin-top:12px">' + rows.map(function (r) {
+      var a = r.l[0], prev = null; for (var i = 1; i < r.l.length; i++) if (r.l[i].u === a.u) { prev = r.l[i]; break; }
+      var tr = prev ? (a.up > prev.up + 0.005 ? ' ▲' : a.up < prev.up - 0.005 ? ' ▼' : ' =') : '';
+      return '<button class="srow" data-act="priceitem" data-id="' + esc(r.c.id) + '"><span class="tx"><span class="nm">' + esc(r.c.name) + '</span><small class="sm">' + esc(eur(a.up)) + ' / ' + esc(a.u) + tr + ' · ' + r.l.length + (r.l.length === 1 ? ' price' : ' prices') + '</small></span>' + pic(picOfItem(r.c)) + '</button>';
+    }).join('') + '</div></main>';
+  }
+  function viewSpending() {
+    var h = viewPageHead('Spending').replace('data-act="back"', 'data-act="settingsback"') + '<main>', months = {}, tot = 0, extra = 0;
+    S.history.forEach(function (t) {
+      if (!t.bill) return;
+      var d = new Date(t.ts), k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2), m = months[k] = months[k] || { sum: 0, secs: {} };
+      m.sum += t.bill.total || 0; tot += t.bill.total || 0;
+      t.bill.lines.forEach(function (l) { if (l.kind !== 'item') return; var c = l.id ? itemBy[l.id] : null, sid = c ? c.sec : 'other'; m.secs[sid] = (m.secs[sid] || 0) + l.price; if (l.extra) extra += l.price; });
+    });
+    var keys = Object.keys(months).sort().reverse();
+    if (!keys.length) return h + '<div class="empty">' + pic('generic-bag') + 'No spending yet. Add a bill to a trip in History.</div></main>';
+    var mx = Math.max.apply(null, keys.map(function (k) { return months[k].sum; })) || 1;
+    h += '<div class="secl">Per month</div>' + keys.slice(0, 12).map(function (k) {
+      var d = new Date(k + '-15');
+      return '<div class="brow"><span class="tx"><span class="nm">' + esc(d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })) + '</span><span class="bar"><i style="width:' + Math.round(100 * months[k].sum / mx) + '%"></i></span></span><b>' + esc(eur(months[k].sum)) + '</b></div>';
+    }).join('');
+    var last = months[keys[0]], sk = Object.keys(last.secs).sort(function (a, b) { return last.secs[b] - last.secs[a]; });
+    h += '<div class="secl">Per section, latest month</div>' + sk.map(function (sid) { var s = secBy[sid]; return '<div class="brow">' + pic(s ? picOfSec(s) : 'generic-basket') + '<span class="tx"><span class="nm">' + esc(s ? s.name : 'Other') + '</span></span><b>' + esc(eur(last.secs[sid])) + '</b></div>'; }).join('');
+    h += '<div class="secl">Extras</div><div class="bsum2">' + (tot ? Math.round(100 * extra / tot) : 0) + '% of the item prices were extras that were not planned.</div>';
+    return h + '</main>';
+  }
+  // backup: one file, locked with a passphrase (PBKDF2-SHA256, AES-GCM). Nothing is sent anywhere.
+  function toB64(buf) { var a = new Uint8Array(buf), s = '', i; for (i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+  function fromB64(s) { var b = atob(s), a = new Uint8Array(b.length), i; for (i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function passKey(pass, salt, it) {
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']).then(function (k) {
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: it, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    });
+  }
+  function makeBackup(pass) {
+    var salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), it = 250000;
+    return passKey(pass, salt, it).then(function (k) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, new TextEncoder().encode(JSON.stringify(S))); }).then(function (ct) {
+      return JSON.stringify({ app: 'titi', v: 1, kdf: 'PBKDF2-SHA256', it: it, salt: toB64(salt), iv: toB64(iv), ct: toB64(ct) });
+    });
+  }
+  function openBackup(text, pass) {
+    var f;
+    try { f = JSON.parse(text); } catch (e) { return Promise.reject(new Error('This is not a TiTi backup file.')); }
+    if (!f || f.app !== 'titi' || f.v !== 1 || typeof f.ct !== 'string' || typeof f.salt !== 'string' || typeof f.iv !== 'string' || !(f.it >= 100000 && f.it <= 2000000)) return Promise.reject(new Error('This is not a TiTi backup file.'));
+    return passKey(pass, fromB64(f.salt), f.it).then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(f.iv) }, k, fromB64(f.ct)); }).then(function (pt) {
+      var s = JSON.parse(new TextDecoder().decode(pt));
+      if (!s || !Array.isArray(s.secs) || !Array.isArray(s.items) || !Array.isArray(s.history)) throw new Error('The backup is damaged.');
+      return s;
+    }, function () { throw new Error('Wrong passphrase, or the file is damaged.'); });
+  }
+  function viewBackup(sh) {
+    var h = '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Backup and restore"><div class="top"><span class="serif tt">Backup and restore</span><button data-act="closesheet">Close</button></div>', bk = U.backup || {}, msg = bk.msg ? '<p class="syncmsg" role="alert">' + esc(bk.msg) + '</p>' : '', b = bk.busy ? ' disabled' : '';
+    if (bk.step === 'make') {
+      return h + '<p class="syncp">Choose a passphrase of at least 8 characters. The file is locked with it. Without the passphrase nobody can open it, not even you.</p>' +
+        '<label class="fld">Passphrase<input id="bpass" type="password" autocomplete="new-password" value="' + esc(bk.pass || '') + '"></label><label class="fld">Repeat passphrase<input id="bpass2" type="password" autocomplete="new-password" value="' + esc(bk.pass2 || '') + '"></label>' + msg +
+        '<button class="primary" data-act="domake"' + b + '>' + (bk.busy ? 'Locking…' : 'Create backup file') + '</button><button class="alt" data-act="bkmenu"' + b + '>Back</button></div>';
+    }
+    if (bk.step === 'restore') {
+      return h + '<p class="syncp">Choose a TiTi backup file and enter its passphrase. Restoring replaces everything on this phone.</p>' +
+        '<label class="fld">Backup file<input id="rfile" type="file" accept=".titibackup,application/json,text/plain"></label><label class="fld">Passphrase<input id="rpass" type="password" autocomplete="off" value="' + esc(bk.rpass || '') + '"></label>' + msg +
+        '<button class="del' + (bk.confirm ? ' arm' : '') + '" data-act="dorestore"' + b + '>' + (bk.confirm ? 'Tap again to replace everything on this phone' : 'Restore from file') + '</button><button class="alt" data-act="bkmenu"' + b + '>Back</button></div>';
+    }
+    return h + '<p class="syncp">The backup holds your list, items, History, bills and prices in one locked file. Keep it somewhere safe, for example in Files or iCloud Drive.</p>' + msg +
+      '<button class="primary" data-act="bkmake">Create backup file</button><button class="alt" data-act="bkrestore">Restore from a backup file</button></div>';
   }
   var ACT = {
     clearq: function () { U.query = ''; U.focusQ = true; },
@@ -563,6 +794,55 @@
     syncshare: function () { try { navigator.share({ text: 'TiTi pairing code: ' + SYNC.code() }).catch(function () { /* cancelled */ }); } catch (e) { /* not available */ } },
     syncnow: function () { SYNC.now(); },
     syncstop: function () { var sh = U.sheet; if (!sh.confirm) { sh.confirm = true; return; } SYNC.stop(); U.sheet = null; say('Sharing stopped on this phone'); },
+    detoggle: function () { S.pref.de = S.pref.de === false; save(); },
+    openspend: function () { U.sub = 'spend'; },
+    openprices: function () { U.sub = 'prices'; },
+    priceitem: function (t) { U.sheet = { kind: 'price', id: t.dataset.id }; },
+    addbill: function (t) { U.sub = 'bill'; U.bill = { i: +t.dataset.i, step: 'input', shop: (S.history[+t.dataset.i] || {}).shop || '', text: '', msg: '' }; },
+    billback: function () { U.sub = 'history'; U.bill = null; U.sheet = null; },
+    billagain: function () { if (U.bill) { U.bill.step = 'input'; U.bill.msg = ''; } },
+    readbill: function () { readBill(); },
+    scanbill: function () {
+      if (!SCAN || !U.bill) return;
+      SCAN.open().then(function (text) { if (!U.bill) return; U.bill.text = text; readBill(); render(); }, function (e) { if (U.bill && e && e.message !== 'cancelled') { U.bill.msg = e.message; render(); } });
+    },
+    pickline: function (t) { U.sheet = { kind: 'line', k: +t.dataset.k, pq: '' }; },
+    setline: function (t) { var l = U.bill.lines[U.sheet.k]; l.id = t.dataset.id; l.how = 'user'; l.user = true; l.isNew = false; l.skip = false; l.flags = []; U.sheet = null; },
+    newline: function () { var l = U.bill.lines[U.sheet.k]; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; U.sheet = null; },
+    skipline: function () { var l = U.bill.lines[U.sheet.k]; l.skip = true; U.sheet = null; },
+    okline: function () { var l = U.bill.lines[U.sheet.k]; l.checked = true; l.flags = []; U.sheet = null; },
+    savebill: function () { var n = U.bill.lines.filter(lineNeedsCheck).length; if (n && !U.bill.warned) { U.bill.warned = true; say(n + ' lines still need a check. Tap Save bill again to save anyway.'); return; } saveBill(); },
+    rmbill: function (t) { var i = +t.dataset.i; if (U.rmBill !== i) { U.rmBill = i; return; } delete S.history[i].bill; delete S.history[i].shop; U.rmBill = null; save(); say('Bill removed'); },
+    keepon: function (t) { var c = itemBy[t.dataset.id]; if (!c) { say('This item no longer exists'); return; } var x = S.history[+t.dataset.i], p = null; (x ? x.items : []).forEach(function (r) { if (r[4] === c.id || norm(r[0]) === norm(c.name)) p = r; }); if (S.sel[c.id]) { say(c.name + ' is already on the list'); return; } setSel(c, true); if (p && S.sel[c.id]) S.sel[c.id] = { q: p[1], u: p[3] }; save(); say(c.name + ' is back on the list'); },
+    openbackup: function () { U.backup = { step: 'menu', msg: '' }; U.sheet = { kind: 'backup' }; },
+    bkmenu: function () { U.backup = { step: 'menu', msg: '' }; },
+    bkmake: function () { U.backup = { step: 'make', pass: '', pass2: '', msg: '' }; },
+    bkrestore: function () { U.backup = { step: 'restore', rpass: '', msg: '', confirm: false, text: '' }; },
+    domake: function () {
+      var bk = U.backup; if (bk.busy) return;
+      if ((bk.pass || '').length < 8) { bk.msg = 'The passphrase needs at least 8 characters.'; return; }
+      if (bk.pass !== bk.pass2) { bk.msg = 'The two passphrases are not the same.'; return; }
+      bk.busy = true; bk.msg = '';
+      makeBackup(bk.pass).then(function (txt) {
+        var d = new Date(), name = 'titi-backup-' + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '.titibackup', file = null;
+        try { file = new File([txt], name, { type: 'application/json' }); } catch (e) { file = null; }
+        function dl() { var u = URL.createObjectURL(new Blob([txt], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 4000); }
+        var fin = function () { U.backup = null; U.sheet = null; say('Backup file created'); render(); };
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).then(fin, function (e) { if (e && e.name === 'AbortError') { U.backup.busy = false; U.backup.msg = 'Not saved. Tap Create backup file to try again.'; render(); } else { dl(); fin(); } });
+        else { dl(); fin(); }
+      }, function () { U.backup.busy = false; U.backup.msg = 'The backup could not be created on this device.'; render(); });
+    },
+    dorestore: function () {
+      var bk = U.backup; if (bk.busy) return;
+      if (!bk.text) { bk.msg = 'Choose a backup file first.'; return; }
+      if (!bk.rpass) { bk.msg = 'Enter the passphrase.'; return; }
+      if (!bk.confirm) { bk.confirm = true; return; }
+      bk.busy = true; bk.msg = '';
+      openBackup(bk.text, bk.rpass).then(function (s) {
+        try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+        S = load(); index(); U.backup = null; U.sheet = null; U.bill = null; U.sub = null; save(); say('Backup restored'); render();
+      }, function (e) { U.backup.busy = false; U.backup.confirm = false; U.backup.msg = e.message; render(); });
+    },
     openun: function () { U.sheet = { kind: 'unmatched', confirm: false }; },
     copyun: function () {
       var txt = unmatchedText();
@@ -590,6 +870,7 @@
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t.dataset.qty) { var p = t.value.split('|'); S.sel[t.dataset.qty] = { q: parseFloat(p[0]), u: p[1] }; save(); render(); }
+    else if (t.id === 'rfile' && U.backup) { var f = t.files && t.files[0]; if (!f) return; if (f.size > 5e6) { U.backup.msg = 'This file is too big to be a TiTi backup.'; render(); return; } f.text().then(function (x) { U.backup.text = x; U.backup.msg = 'File chosen: ' + f.name.slice(0, 40); render(); }); }
     else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; U.sheet.secAuto = false; U.sheet.secGuess = false; render(); }
   });
   app.addEventListener('keydown', function (e) {
@@ -616,6 +897,15 @@
       var b = document.getElementById('savebtn'); if (b) b.disabled = !sh.name.trim();
     } else if (t.id === 'psearch' && U.sheet) { U.sheet.pq = t.value; var pc = document.getElementById('pclr'); if (pc) pc.hidden = !t.value; var g = document.getElementById('pgrid'); if (g) g.innerHTML = gridHtml(U.sheet); }
     else if (t.id === 'salt' && U.sheet) U.sheet.alt = t.value;
+    else if (t.id === 'sde' && U.sheet) U.sheet.de = t.value;
+    else if (t.id === 'swords' && U.sheet) U.sheet.words = t.value;
+    else if (t.id === 'billshop' && U.bill) U.bill.shop = t.value;
+    else if (t.id === 'billtext' && U.bill) U.bill.text = t.value;
+    else if ((t.id === 'lq' || t.id === 'lp') && U.sheet && U.bill) { var ln = U.bill.lines[U.sheet.k], nv = parseFloat(String(t.value).replace(',', '.')); if (isFinite(nv) && nv >= 0) { if (t.id === 'lq') ln.qty = nv; else { ln.price = Math.round(nv * 100) / 100; U.bill.sum = Math.round(U.bill.lines.reduce(function (a, x) { return a + (x.skip ? 0 : x.price); }, 0) * 100) / 100; U.bill.ok = U.bill.total != null && Math.abs(U.bill.sum - U.bill.total) <= 0.01; } } }
+    else if (t.id === 'pickq' && U.sheet) { U.sheet.pq = t.value; var pr = document.getElementById('pickres'); if (pr) pr.innerHTML = pickResults(U.sheet); }
+    else if (t.id === 'bpass' && U.backup) U.backup.pass = t.value;
+    else if (t.id === 'bpass2' && U.backup) U.backup.pass2 = t.value;
+    else if (t.id === 'rpass' && U.backup) U.backup.rpass = t.value;
     else if (t.id === 'syncin' && U.sheet) U.sheet.code = t.value;
   });
   // Picture files that fail to load fall back to an emoji (the only place emoji are used).
@@ -649,6 +939,8 @@
     Object.keys(S.mealAdded).forEach(function (k) { r['meal:' + k] = S.mealAdded[k]; });
     Object.keys(S.mode).forEach(function (k) { r['mode:' + k] = S.mode[k]; });
     S.history.forEach(function (h) { r['hist:' + h.ts] = h; });
+    Object.keys(S.learn).forEach(function (k) { r['learn:' + k] = S.learn[k]; });
+    r.pref = S.pref;
     return r;
   }
   function applyMany(list) {
@@ -666,6 +958,8 @@
       else if (kind === 'picked') { if (v) S.picked[id] = true; else delete S.picked[id]; }
       else if (kind === 'meal') { if (Array.isArray(v)) S.mealAdded[id] = v; else delete S.mealAdded[id]; }
       else if (kind === 'mode') { if (typeof v === 'string') S.mode[id] = v; }
+      else if (kind === 'learn') { if (typeof v === 'string') S.learn[id] = v; else delete S.learn[id]; }
+      else if (kind === 'pref') { if (v && typeof v === 'object') S.pref = { de: v.de !== false }; }
       else if (kind === 'hist') { var ts = +id; S.history = S.history.filter(function (h) { return h.ts !== ts; }); if (v && typeof v === 'object') S.history.push(v); }
     });
     if (order) { var pos = {}; order.forEach(function (id, k) { pos[id] = k; }); S.secs = S.secs.map(function (s, k) { return [s, k]; }).sort(function (a, b) { return (pos[a[0].id] === undefined ? 1e6 + a[1] : pos[a[0].id]) - (pos[b[0].id] === undefined ? 1e6 + b[1] : pos[b[0].id]); }).map(function (p) { return p[0]; }); }
@@ -681,5 +975,5 @@
   render();
   if (SYNC) SYNC.boot();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
-  window.__TITI = { version: VERSION, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec };
+  window.__TITI = { version: VERSION, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec, records: toRecords, apply: applyMany };
 })();

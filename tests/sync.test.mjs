@@ -103,7 +103,7 @@ test('sync: two phones stay in step, the server only holds scrambled data', asyn
   await b.waitForSelector('.syncst');
   assert.match(await b.locator('.syncst').textContent(), /Synced/);
   await closeSheet(b);
-  assert.equal(await b.locator('.tile').count(), 12);
+  assert.equal(await b.locator('.tile').count(), 14);
 
   // a change on A shows up on B
   await a.locator('.tile', { hasText: 'Dairy' }).click();
@@ -125,7 +125,7 @@ test('sync: two phones stay in step, the server only holds scrambled data', asyn
   await new Promise((r) => setTimeout(r, 1200)); await now(b);
   await b.waitForFunction(() => window.__TITI.state().items.some((c) => c.name === 'Test Item Alpha'));
   assert.equal(await b.locator('.tile', { hasText: 'Test Section Beta' }).count(), 1);
-  assert.equal(await b.locator('.tile').count(), 13);
+  assert.equal(await b.locator('.tile').count(), 15);
   await a.locator('.pagehead [data-act="edit"]').click();
   await a.locator('[data-act="edititem"]').click();
   await a.click('[data-act="delsheet"]'); await a.click('[data-act="delsheet"]');
@@ -212,7 +212,7 @@ test('sync: wrong or unknown codes are refused, a link opens the join screen but
   const n = a.hits; await a.waitForTimeout(6500);
   assert.equal(a.hits, n, 'no more traffic after stopping');
   await onPlan(a);
-  assert.equal(await a.locator('.tile').count(), 12);
+  assert.equal(await a.locator('.tile').count(), 14);
   assert.match(await a.locator('.homehead .saved').textContent(), /Saved on this device/);
   assert.equal(await a.evaluate(() => localStorage.getItem('titi-sync-v1')), null);
 });

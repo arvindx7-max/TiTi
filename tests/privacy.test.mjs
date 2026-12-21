@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT_DIR } from './helpers.mjs';
 
-const SKIP = new Set(['node_modules', '.git', 'test-results', 'img', 'icons']);
+const SKIP = new Set(['node_modules', '.git', 'test-results', 'img', 'icons', 'ocr']); // ocr/ holds bundled third-party reader files (checked below)
 function walk(d, out = []) {
   for (const f of fs.readdirSync(d)) {
     if (SKIP.has(f)) continue;
@@ -34,4 +34,9 @@ test('no personal data patterns in source files', () => {
 test('zip and config files are not in the repo folder', () => {
   const bad = fs.readdirSync(ROOT_DIR).filter((f) => /\.zip$|^config\.js$|^\.env/.test(f));
   assert.deepEqual(bad, []);
+});
+
+test('ocr folder holds only the known third-party reader files with their licences', () => {
+  const have = fs.readdirSync(path.join(ROOT_DIR, 'ocr')).sort();
+  assert.deepEqual(have, ['LICENSE-tesseract.js-core.txt', 'LICENSE-tesseract.js.txt', 'NOTICE.txt', 'deu.traineddata', 'tesseract-core-simd-lstm.wasm.js', 'tesseract.min.js', 'worker.min.js']);
 });

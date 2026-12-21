@@ -1,0 +1,5 @@
+Third-party files in this folder (all Apache License 2.0, full text in the LICENSE files here):
+- tesseract.min.js, worker.min.js: Tesseract.js v7.0.0, built from the project's public source (https://github.com/naptha/tesseract.js).
+- tesseract-core-simd-lstm.wasm.js: Tesseract.js-core v7.0.0 (https://github.com/naptha/tesseract.js-core), which contains the Tesseract OCR engine and Leptonica.
+- deu.traineddata: German language data from tessdata_fast (https://github.com/tesseract-ocr/tessdata_fast).
+They read the text of a scanned bill on the phone. They never send anything anywhere.

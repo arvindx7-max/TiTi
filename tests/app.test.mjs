@@ -23,7 +23,7 @@ for (const kind of kinds) {
         t.after(() => browser.close());
 
         await t.test('home shows sections, no clipping, no console errors', async () => {
-          assert.equal(await page.locator('.tile').count(), 12);
+          assert.equal(await page.locator('.tile').count(), 14);
           const over = await page.evaluate(() => [...document.querySelectorAll('.tile .nm, .tile .ct')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
           assert.deepEqual(over, []);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
@@ -39,7 +39,7 @@ for (const kind of kinds) {
 
         await t.test('every item and section has a picture file', async () => {
           const missing = await page.evaluate(async () => {
-            const ids = new Set([...SECTIONS.map((s) => s[2]), ...ITEMS.map((i) => i[0]), ...PIC_IDS]);
+            const ids = new Set([...SECTIONS.map((s) => s[2]), ...ITEMS.filter((i) => PIC_IDS.includes(i[0]) || i[5]).map((i) => (PIC_IDS.includes(i[0]) ? i[0] : i[5])), ...PIC_IDS]);
             const bad = [];
             for (const id of ids) { const r = await fetch('img/' + id + '.webp'); if (!r.ok) bad.push(id); }
             return bad;
@@ -191,7 +191,7 @@ for (const kind of kinds) {
           await page.fill('#sname', 'Test Section Beta');
           assert.equal(await page.locator('#bigpic img').count(), 1);
           await page.click('[data-act="savesheet"]');
-          assert.equal(await page.locator('.tile').count(), 13);
+          assert.equal(await page.locator('.tile').count(), 15);
           await page.locator('.tile', { hasText: 'Test Section Beta' }).click();
           await page.locator('.pagehead [data-act="add"]').click();
           await page.fill('#sname', 'Test Item Alpha');
@@ -230,8 +230,9 @@ for (const kind of kinds) {
           assert.doesNotMatch(await page.locator('#sechint').textContent(), /guessed/);
           await page.click('[data-act="savesheet"]');
           // names without a match are collected on the device and can be copied or cleared
+          await page.locator('nav button', { hasText: 'Settings' }).click();
           const btn = page.locator('[data-act="openun"]');
-          assert.match(await btn.textContent(), /Names I couldn't match \(3\)/);
+          assert.match(await btn.textContent(), /3 names without a picture/);
           assert.ok((await btn.boundingBox()).height >= 44);
           await btn.click();
           const list = await page.locator('#unlist').inputValue();
@@ -241,7 +242,7 @@ for (const kind of kinds) {
           await page.locator('[data-act="clearun"]').click();
           assert.match(await page.locator('[data-act="clearun"]').textContent(), /Tap again to clear 3 items/);
           await page.locator('[data-act="clearun"]').click();
-          assert.equal(await page.locator('[data-act="openun"]').count(), 0);
+          assert.match(await page.locator('[data-act="openun"]').textContent(), /Nothing waiting/);
           assert.equal(await page.evaluate(() => window.__TITI.state().unmatched.length), 0);
         });
 
@@ -356,7 +357,7 @@ for (const kind of kinds) {
 
         await t.test('data survives reload', async () => {
           await page.reload();
-          assert.equal(await page.locator('.tile').count(), 13);
+          assert.equal(await page.locator('.tile').count(), 15);
         });
 
         assert.deepEqual(errors, []);
@@ -407,6 +408,6 @@ test('saved v1 data gets the new Baby section merged in once; deleted items stay
   await page.locator('.tile', { hasText: 'Vegetables' }).click();
   assert.equal(await page.locator('[data-row="tomatoes"]').count(), 0, 'deleted item is not re-added');
   await page.reload();
-  assert.equal(await page.locator('.tile').count(), 12);
+  assert.equal(await page.locator('.tile').count(), 14);
   await browser.close();
 });
