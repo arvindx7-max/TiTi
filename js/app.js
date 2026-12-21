@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v2';
+  var VERSION = 'v3';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -163,7 +163,7 @@
   // ---------- state ----------
   var SYNC = window.TITI_SYNC || null;
   var S = load();
-  var U = { tab: 'plan', section: null, query: '', editing: false, sheet: null, menu: false, flash: '', openDay: -1 };
+  var U = { tab: 'plan', section: null, query: '', editing: false, sheet: null, menu: false, flash: '', openDay: -1, sub: null };
   function fresh() {
     return { v: 1, secs: SECTIONS.map(function (s) { return { id: s[0], name: s[1], pic: s[2] }; }),
       items: ITEMS.map(function (r) { return { id: r[0], name: r[1], sec: r[2], alt: r[3], alias: r[4], pic: r[0] }; }),
@@ -223,6 +223,8 @@
     dots: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>',
     home: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11L12 4l8.5 7v9h-5.5v-6h-6v6H3.5z"/></svg>',
     meals: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10"/><path d="M17 3c-2 2-3 4.5-3 7h3v11"/></svg>',
+    gear: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+    sync: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.5-5.8L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M20 12a8 8 0 0 1-13.5 5.8L4 15.5"/><path d="M4 20v-4.5h4.5"/></svg>',
     hist: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
     leaf: '<svg class="leaf" viewBox="0 0 54 70" aria-hidden="true"><path d="M2 66C6 36 22 12 50 4c0 30-14 54-48 62z" fill="var(--leaf)" opacity=".55"/><path d="M4 64C14 44 28 26 46 10" fill="none" stroke="var(--leaf)" stroke-width="1.6" opacity=".8"/></svg>'
   };
@@ -306,7 +308,6 @@
       return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span class="tx"><span class="nm">' + esc(s.name) + '</span><span class="ct">' + items.length + (items.length === 1 ? ' item' : ' items') + (on && !U.editing ? '<span class="on">' + on + ' this week</span>' : '') + '</span></span>' + (U.editing ? I.pencil : '') + '</button>';
     }).join('') + '</div>';
     if (!U.editing && S.unmatched && S.unmatched.length) h += '<button class="unmbtn" data-act="openun">Names I couldn\'t match (' + S.unmatched.length + ')</button>';
-    if (!U.editing && SYNC && SYNC.configured()) h += '<button class="unmbtn" data-act="opensync">Sync between phones' + (SYNC.on() ? ' · ' + syncWord() : '') + '</button>';
     return h + '</main>';
   }
   function viewShop() {
@@ -346,7 +347,7 @@
   }
   var DAYF = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
   function viewHistory() {
-    var h = viewPageHead('History').replace('data-act="back"', 'data-act="gohome"') + '<main>';
+    var h = viewPageHead('History').replace('data-act="back"', 'data-act="settingsback"') + '<main>';
     if (!S.history.length) h += '<div class="empty">' + pic('generic-bag') + 'No trips yet. When you tap Mark as Shopped, the trip is saved here by date.</div>';
     S.history.forEach(function (d, i) {
       var dt = new Date(d.ts), open = U.openDay === i;
@@ -355,6 +356,16 @@
       h += '</div>';
     });
     return h + '</main>';
+  }
+  function viewSettings() {
+    if (U.sub === 'history') return viewHistory();
+    var n = S.history.length, h = '<header class="pagehead"><div class="row"><span class="sp"></span><h1 class="serif">Settings</h1><span class="sp"></span></div></header><main>';
+    h += '<div class="setsec">Your data</div><button class="setrow" data-act="openhist"><span class="ic">' + I.hist + '</span><span class="tx"><b>History</b><small>' + (n ? n + (n === 1 ? ' trip' : ' trips') + ' · Buy again' : 'No trips yet') + '</small></span><span class="ch">' + I.right + '</span></button>';
+    if (SYNC && SYNC.configured()) {
+      var on = SYNC.on(), sub = on ? syncLabel() : 'Not shared yet';
+      h += '<div class="setsec">Sync</div><button class="setrow" data-act="opensync"><span class="ic">' + I.sync + '</span><span class="tx"><b>Sync between phones</b><small>' + esc(sub) + '</small></span><span class="ch">' + I.right + '</span></button>';
+    }
+    return h + '<div class="ver">TiTi · version ' + esc(VERSION) + '</div></main>';
   }
   function unitsBlock(sh) {
     var al = sh.units && sh.units.length ? sh.units : autoUnits(sh.name, sh.sec);
@@ -387,9 +398,10 @@
     }
     if (!on) {
       return h + '<p class="syncp">Keep one list on two phones. Your list is locked on this phone before it is sent, so the server only stores scrambled data. The pairing code is the key: share it only in a private chat.</p>' +
+        '<p class="syncp"><b>First phone:</b> tap Start sharing, then Invite another phone to get a pairing code. <b>Second phone:</b> tap Join and paste that code. If you only have one phone, you only need Start sharing.</p>' +
         '<p class="syncp">Sync works while the app is open. Without internet your changes wait on the phone and are sent later.</p>' + msg +
         '<button class="primary" data-act="syncstart"' + b + '>' + (sh.busy ? 'Setting up…' : 'Start sharing on this phone') + '</button>' +
-        '<button class="alt" data-act="syncjoinform"' + b + '>Join with a pairing code</button></div>';
+        '<button class="alt" data-act="syncjoinform"' + b + '>Join with a pairing code (second phone)</button></div>';
     }
     h += '<div class="syncst' + (i.state === 'ok' ? '' : ' bad') + '" role="status">' + esc({ ok: 'Synced', syncing: 'Syncing…', offline: 'Offline', error: 'Problem', wrongkey: 'Wrong key' }[i.state] || '') + (i.state === 'ok' && i.last ? ' · ' + esc(syncTime(i.last)) : '') + '</div>';
     if (i.state === 'offline') h += '<p class="syncp">' + (i.pending ? i.pending + ' changes wait on this phone and are sent when the connection is back.' : 'Your list is saved on this phone and syncs when the connection is back.') + '</p>';
@@ -437,11 +449,11 @@
     }
     return h + '</div>';
   }
-  var TABS = [['plan', 'Plan', 'home'], ['shop', 'Shop', 'cart'], ['meals', 'Meals', 'meals'], ['history', 'History', 'hist']];
+  var TABS = [['plan', 'Plan', 'home'], ['shop', 'Shop', 'cart'], ['meals', 'Meals', 'meals'], ['settings', 'Settings', 'gear']];
   function render() {
     var keepQ = (document.activeElement && document.activeElement.id === 'q') || U.focusQ;
     var pos = keepQ && !U.focusQ ? document.activeElement.selectionStart : 0; U.focusQ = false;
-    var body = U.tab === 'plan' ? viewPlan() : U.tab === 'shop' ? viewShop() : U.tab === 'meals' ? viewMeals() : viewHistory();
+    var body = U.tab === 'plan' ? viewPlan() : U.tab === 'shop' ? viewShop() : U.tab === 'meals' ? viewMeals() : viewSettings();
     var left = selIds().filter(function (c) { return !S.picked[c.id]; }).length;
     var nav = '<nav aria-label="Main">' + TABS.map(function (t) {
       var badge = t[0] === 'shop' && left ? '<b class="navbadge">' + (left > 99 ? '99+' : left) + '</b>' : '';
@@ -494,8 +506,10 @@
   var ACT = {
     clearq: function () { U.query = ''; U.focusQ = true; },
     clearpq: function () { if (U.sheet) { U.sheet.pq = ''; U.focusP = true; } },
-    tab: function (t) { U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
+    tab: function (t) { U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.sub = null; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
     back: function () { if (U.section) { U.section = null; U.editing = false; } },
+    openhist: function () { U.sub = 'history'; U.openDay = -1; },
+    settingsback: function () { U.sub = null; },
     gohome: function () { U.tab = 'plan'; U.section = null; U.editing = false; },
     add: function () { if (U.section) openItemSheet(null); else if (U.query.trim()) openItemSheet(null); else openSecSheet(null); },
     addnew: function () { openItemSheet(null); },

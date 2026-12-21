@@ -62,7 +62,9 @@ async function phone(browser, fs, scheme = 'light', size = { width: 390, height:
   return page;
 }
 const state = (p) => p.evaluate(() => window.__TITI.state());
-async function openSync(p) { await p.locator('[data-act="opensync"]').click(); }
+async function openSync(p) { await p.locator('nav button', { hasText: 'Settings' }).click(); await p.locator('[data-act="opensync"]').click(); }
+async function onPlan(p) { await p.locator('nav button', { hasText: 'Plan' }).click(); }
+async function closeSheet(p) { await p.locator('.sheet [data-act="closesheet"]').click(); await onPlan(p); }
 async function startSharing(p) {
   await openSync(p);
   await p.locator('[data-act="syncstart"]').click();
@@ -92,14 +94,15 @@ test('sync: two phones stay in step, the server only holds scrambled data', asyn
   for (const word of ['Tomatoes', 'tomatoes', 'Dairy', 'milk', 'Vegetables', 'item:', 'sec:']) assert.ok(!stored.includes(word), 'nothing readable on the server: ' + word);
   assert.ok(fs.log.every((x) => x.path.startsWith('/v1/projects/')));
   assert.ok(fs.log.every((x) => /^http:\/\/127\.0\.0\.1:\d+\/$/.test(x.referer || '')), 'only the app address is sent as referrer, no path');
-  await a.locator('.sheet [data-act="closesheet"]').click();
+  await closeSheet(a);
+  await onPlan(a);
   assert.match(await a.locator('.homehead .saved').textContent(), /^Synced /);
 
   // phone B joins with the code
   await joinWith(b, code);
   await b.waitForSelector('.syncst');
   assert.match(await b.locator('.syncst').textContent(), /Synced/);
-  await b.locator('.sheet [data-act="closesheet"]').click();
+  await closeSheet(b);
   assert.equal(await b.locator('.tile').count(), 12);
 
   // a change on A shows up on B
@@ -148,8 +151,8 @@ test('sync: the automatic check picks up a change within a few seconds', async (
   const browser = await launch(kind); t.after(() => browser.close());
   const fs = fakeFirestore();
   const a = await phone(browser, fs), b = await phone(browser, fs);
-  const code = await startSharing(a); await a.locator('.sheet [data-act="closesheet"]').click();
-  await joinWith(b, code); await b.waitForSelector('.syncst'); await b.locator('.sheet [data-act="closesheet"]').click();
+  const code = await startSharing(a); await closeSheet(a);
+  await joinWith(b, code); await b.waitForSelector('.syncst'); await closeSheet(b);
   await a.locator('.tile', { hasText: 'Dairy' }).click();
   await a.locator('[data-row="milk"]').locator('.chk').click();
   await b.waitForFunction(() => !!window.__TITI.state().sel.milk, null, { timeout: 15000 });
@@ -159,8 +162,8 @@ test('sync: offline changes wait and are sent later; a change made here is never
   const browser = await launch(kind); t.after(() => browser.close());
   const fs = fakeFirestore();
   const a = await phone(browser, fs), b = await phone(browser, fs);
-  const code = await startSharing(a); await a.locator('.sheet [data-act="closesheet"]').click();
-  await joinWith(b, code); await b.waitForSelector('.syncst'); await b.locator('.sheet [data-act="closesheet"]').click();
+  const code = await startSharing(a); await closeSheet(a);
+  await joinWith(b, code); await b.waitForSelector('.syncst'); await closeSheet(b);
 
   fs.setDown(true);
   await b.locator('.tile', { hasText: 'Dairy' }).click();
@@ -175,6 +178,7 @@ test('sync: offline changes wait and are sent later; a change made here is never
   await now(b);
   await a.waitForTimeout(300); await now(a);
   await a.waitForFunction(() => !!window.__TITI.state().sel.eggs);
+  await onPlan(b);
   assert.match(await b.locator('.homehead .saved').textContent(), /^Synced /);
 });
 
@@ -182,7 +186,7 @@ test('sync: wrong or unknown codes are refused, a link opens the join screen but
   const browser = await launch(kind); t.after(() => browser.close());
   const fs = fakeFirestore();
   const a = await phone(browser, fs), c = await phone(browser, fs);
-  const code = await startSharing(a); await a.locator('.sheet [data-act="closesheet"]').click();
+  const code = await startSharing(a); await closeSheet(a);
 
   await joinWith(c, 'not a code');
   assert.match(await c.locator('.syncmsg').textContent(), /not a pairing code/i);
@@ -207,6 +211,7 @@ test('sync: wrong or unknown codes are refused, a link opens the join screen but
   await a.locator('[data-act="syncstop"]').click();
   const n = a.hits; await a.waitForTimeout(6500);
   assert.equal(a.hits, n, 'no more traffic after stopping');
+  await onPlan(a);
   assert.equal(await a.locator('.tile').count(), 12);
   assert.match(await a.locator('.homehead .saved').textContent(), /Saved on this device/);
   assert.equal(await a.evaluate(() => localStorage.getItem('titi-sync-v1')), null);

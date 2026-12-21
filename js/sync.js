@@ -170,7 +170,7 @@
     return m ? m[1] : '';
   }
   function say(e) {
-    var r = new Error(e && e.wrong ? 'This code does not fit the shared list.' : e && e.status ? 'The server refused the request (' + e.status + '). Check that the key is allowed for this app.' : e && e.notfound ? 'No shared list was found for this code.' : 'No connection. Check the internet and try again.');
+    var r = new Error(e && e.wrong ? 'This code does not fit the shared list.' : e && e.status === 404 ? 'No database was found in the sync project. Create the Firestore database in the Firebase console first.' : e && e.status ? 'The server refused the request (' + e.status + '). Check that the key is allowed for this app and the database rules are published.' : e && e.notfound ? 'No shared list was found for this code.' : 'No connection. Check the internet and try again.');
     r.state = e && e.wrong ? 'wrongkey' : e && e.status ? 'error' : e && e.notfound ? 'notfound' : 'offline';
     return r;
   }
