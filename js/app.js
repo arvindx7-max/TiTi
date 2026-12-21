@@ -619,12 +619,12 @@
     if (b.step === 'input') {
       hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Test Shop One" autocomplete="off"></label>';
       hd += '<p class="syncp">Scan the bill with the camera. The picture is read on this phone and thrown away. It is not saved to Photos and never sent anywhere.</p>';
-      hd += '<button class="primary" data-act="scanbill"' + (SCAN && SCAN.supported() ? '' : ' disabled') + '>Scan bill</button>';
-      if (!(SCAN && SCAN.supported())) hd += '<p class="syncp">Scanning is not available here. Paste the bill text instead.</p>';
-      hd += '<label class="primary alt2 filebtn" role="button">' + (b.busy ? 'Reading the file…' : 'Choose a PDF or picture') + '<input id="billfile" type="file" accept="application/pdf,image/*"' + (b.busy ? ' disabled' : '') + '></label><p class="syncp">A bill PDF from your email works best. The file is read on this phone and is not stored.</p>';
+      hd += '<button class="primary" data-act="scanbill"' + (SCAN && SCAN.supported() && !b.busy ? '' : ' disabled') + '>Scan bill</button>';
+      if (!(SCAN && SCAN.supported())) hd += '<p class="syncp">Scanning is not available here. Choose a PDF or picture, or paste the bill text.</p>';
+      hd += '<label class="alt filebtn' + (b.busy ? ' busy' : '') + '">' + (b.busy ? 'Reading the file…' : 'Choose a PDF or picture') + '<input id="billfile" type="file" accept="application/pdf,image/*"' + (b.busy ? ' disabled' : '') + '></label><p class="syncp">A bill PDF from your email works best. The file is read on this phone and is not stored.</p>';
       hd += '<div class="lbl"><span>Or paste the bill text</span></div><textarea id="billtext" class="unlist" rows="6" placeholder="Paste the bill text here" autocomplete="off" autocapitalize="off" spellcheck="false">' + esc(b.text || '') + '</textarea>';
       if (b.msg) hd += '<p class="syncmsg" role="alert">' + esc(b.msg) + '</p>';
-      return hd + '<button class="alt" data-act="readbill" style="width:100%;display:block">Read pasted text</button></main>';
+      return hd + '<button class="alt" data-act="readbill"' + (b.busy ? ' disabled' : '') + ' style="width:100%;display:block">Read pasted text</button></main>';
     }
     var chk = b.lines.filter(lineNeedsCheck), good = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip && !lineNeedsCheck(l); }), oth = b.lines.filter(function (l) { return l.kind !== 'item'; });
     hd += '<div class="bsum"><b>' + (b.total != null ? esc(eur(b.total)) : 'No total found') + '</b>' + (b.ok ? ' · lines add up' : b.total != null ? ' · lines add up to ' + esc(eur(b.sum)) + ', check them' : '') + '</div>';
@@ -805,9 +805,9 @@
     addbill: function (t) { U.sub = 'bill'; U.bill = { i: +t.dataset.i, step: 'input', shop: (S.history[+t.dataset.i] || {}).shop || '', text: '', msg: '' }; },
     billback: function () { U.sub = 'history'; U.bill = null; U.sheet = null; },
     billagain: function () { if (U.bill) { U.bill.step = 'input'; U.bill.msg = ''; } },
-    readbill: function () { readBill(); },
+    readbill: function () { if (U.bill && U.bill.busy) return; readBill(); },
     scanbill: function () {
-      if (!SCAN || !U.bill) return;
+      if (!SCAN || !U.bill || U.bill.busy) return;
       SCAN.open().then(function (text) { if (!U.bill) return; U.bill.text = text; readBill(); render(); }, function (e) { if (U.bill && e && e.message !== 'cancelled') { U.bill.msg = e.message; render(); } });
     },
     pickline: function (t) { U.sheet = { kind: 'line', k: +t.dataset.k, pq: '' }; },
@@ -875,11 +875,17 @@
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t.dataset.qty) { var p = t.value.split('|'); S.sel[t.dataset.qty] = { q: parseFloat(p[0]), u: p[1] }; save(); render(); }
-    else if (t.id === 'rfile' && U.backup) { var f = t.files && t.files[0]; U.backup.text = ''; U.backup.ok = false; U.backup.confirm = false; if (!f) return; if (f.size > 5e6) { U.backup.msg = 'This file is too big to be a TiTi backup.'; render(); return; } U.backup.confirm = false; f.text().then(function (x) { if (!U.backup) return; U.backup.text = x; U.backup.ok = true; U.backup.msg = 'File chosen: ' + f.name.slice(0, 40); render(); }, function () { if (!U.backup) return; U.backup.msg = 'This file could not be read.'; render(); }); }
+    else if (t.id === 'rfile' && U.backup) {
+      var bk = U.backup, f = t.files && t.files[0], mine = (bk.pick = (bk.pick || 0) + 1);
+      bk.text = ''; bk.ok = false; bk.confirm = false; bk.msg = '';
+      if (!f) { render(); return; }
+      if (f.size > 5e6) { bk.msg = 'This file is too big to be a TiTi backup.'; render(); return; }
+      f.text().then(function (x) { if (U.backup !== bk || bk.pick !== mine) return; bk.text = x; bk.ok = true; bk.msg = 'File chosen: ' + f.name.slice(0, 40); render(); }, function () { if (U.backup !== bk || bk.pick !== mine) return; bk.msg = 'This file could not be read.'; render(); });
+    }
     else if (t.id === 'billfile' && U.bill) {
       var bf = t.files && t.files[0]; if (!bf || !UPLOAD) return;
       var ub = U.bill; ub.busy = true; ub.msg = ''; render();
-      UPLOAD.read(bf).then(function (text) { if (U.bill !== ub) return; ub.busy = false; ub.text = text; readBill(); render(); }, function (e) { if (U.bill !== ub) return; ub.busy = false; ub.msg = e.message; render(); });
+      UPLOAD.read(bf).then(function (text) { if (U.bill !== ub || ub.step !== 'input') { ub.busy = false; return; } ub.busy = false; ub.text = text; readBill(); render(); }, function (e) { if (U.bill !== ub) return; ub.busy = false; if (ub.step === 'input') ub.msg = e.message; render(); });
     }
     else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; U.sheet.secAuto = false; U.sheet.secGuess = false; render(); }
   });

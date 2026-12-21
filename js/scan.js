@@ -15,8 +15,9 @@
   }
   // grey, stretched contrast, enough pixels for small print
   function prepare(src, w, h) {
+    if (!(w > 0 && h > 0)) throw new Error('This picture could not be opened. Try a JPG, PNG or PDF.');
     var k = Math.min(2200 / Math.max(w, h), 2);
-    var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
     var x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height);
     var im = x.getImageData(0, 0, c.width, c.height), d = im.data, hist = new Uint32Array(256), i, g;
     for (i = 0; i < d.length; i += 4) { g = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; d[i] = g; hist[g]++; }
@@ -38,7 +39,11 @@
       return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
     }).then(function () {
       return list.reduce(function (p, item) {
-        return p.then(function () { var c = prepare(item.src, item.w, item.h); return worker.recognize(c).then(function (r) { c.width = c.height = 0; out.push((r && r.data && r.data.text) || ''); }); });
+        return p.then(function () { return item.load ? item.load() : item; }).then(function (it) {
+          var c;
+          try { c = prepare(it.src, it.w, it.h); } catch (e) { if (item.free) item.free(); throw e; }
+          return worker.recognize(c).then(function (r) { c.width = c.height = 0; if (item.free) item.free(); out.push((r && r.data && r.data.text) || ''); }, function (e) { c.width = c.height = 0; if (item.free) item.free(); throw e; });
+        });
       }, Promise.resolve());
     }).then(function () { return worker.terminate(); }).then(function () { return out.join('\n'); }, function (e) { if (worker) { try { worker.terminate(); } catch (e2) { /* ignore */ } } throw e; });
   }

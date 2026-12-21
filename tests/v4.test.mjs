@@ -347,6 +347,8 @@ test('v4 upload: wrong, empty and huge files give a clear message', async (t) =>
   await page.setInputFiles('#billfile', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
   await page.waitForSelector('.syncmsg');
   assert.match(await page.locator('.syncmsg').innerText(), /PDF or a picture/);
+  await page.setInputFiles('#billfile', { name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') });
+  await page.waitForFunction(() => /PDF or a picture/.test(document.querySelector('.syncmsg')?.textContent || ''));
   await page.setInputFiles('#billfile', { name: 'bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 broken') });
   await page.waitForFunction(() => /could not be read/.test(document.querySelector('.syncmsg')?.textContent || ''), null, { timeout: 30000 });
   await page.setInputFiles('#billfile', { name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(16 * 1024 * 1024) });
@@ -375,7 +377,11 @@ test('v4 review fixes 2: un-skipping updates the total, a second bad file clears
   await page.locator('[data-act="openbackup"]').click();
   await page.locator('[data-act="bkrestore"]').click();
   await page.setInputFiles('#rfile', { name: 'a.titibackup', mimeType: 'application/json', buffer: Buffer.from('{}') });
-  await page.waitForFunction(() => window.__TITI && document.querySelector('.syncp, .syncmsg'));
+  await page.waitForFunction(() => /File chosen/.test(document.body.textContent));
+  await page.setInputFiles('#rfile', []);
+  await page.waitForFunction(() => !/File chosen/.test(document.body.textContent));
+  await page.setInputFiles('#rfile', { name: 'a.titibackup', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await page.waitForFunction(() => /File chosen/.test(document.body.textContent));
   await page.setInputFiles('#rfile', { name: 'big.titibackup', mimeType: 'application/json', buffer: Buffer.alloc(5_100_000) });
   await page.waitForFunction(() => /too big/.test(document.querySelector('.syncmsg')?.textContent || ''));
   await page.fill('#rpass', 'test-passphrase-only');

@@ -3,7 +3,7 @@
 (function () {
   var MAX_BYTES = 15 * 1024 * 1024, MAX_PAGES = 6, lib = null;
   function loadPdf() {
-    if (!lib) lib = import('../pdf/pdf.min.mjs').then(function (m) { m.GlobalWorkerOptions.workerSrc = 'pdf/pdf.worker.min.mjs'; return m; });
+    if (!lib) lib = import('../pdf/pdf.min.mjs').then(function (m) { m.GlobalWorkerOptions.workerSrc = 'pdf/pdf.worker.min.mjs'; return m; }, function (e) { lib = null; throw e; });
     return lib;
   }
   // Text pieces of one page to lines: same height = same line, left to right, wide gaps become spaces.
@@ -24,41 +24,53 @@
       return out.replace(/\s+$/, '');
     }).filter(Boolean).join('\n');
   }
+  var IMG_EXT = /\.(jpe?g|png|webp|gif|heic|heif|bmp|tiff?)$/i;
   function readPdf(file) {
+    var task = null;
+    function done() { if (task) { try { task.destroy(); } catch (e) { /* ignore */ } task = null; } }
     return Promise.all([loadPdf(), file.arrayBuffer()]).then(function (a) {
-      var pdfjs = a[0];
-      var task = pdfjs.getDocument({ data: new Uint8Array(a[1]), isEvalSupported: false, disableAutoFetch: true, disableStream: true });
-      return task.promise.then(function (doc) {
-        var n = Math.min(doc.numPages, MAX_PAGES), pages = [], i, text = '';
-        for (i = 1; i <= n; i++) pages.push(i);
-        return pages.reduce(function (p, no) {
-          return p.then(function () { return doc.getPage(no).then(function (pg) { return pg.getTextContent().then(function (tc) { text += pageLines(tc.items) + '\n'; }); }); });
-        }, Promise.resolve()).then(function () {
-          if (text.replace(/\s/g, '').length >= 20) { task.destroy(); return text; }
-          // no text inside (a scanned PDF): draw the pages and read them like a scan
-          var imgs = [];
-          return pages.reduce(function (p, no) {
-            return p.then(function () { return doc.getPage(no).then(function (pg) {
-              var vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-              return pg.render({ canvasContext: c.getContext('2d'), viewport: vp, canvas: c }).promise.then(function () { imgs.push({ src: c, w: c.width, h: c.height }); });
-            }); });
-          }, Promise.resolve()).then(function () { task.destroy(); return window.TITI_SCAN.readImages(imgs); }).then(function (t) { imgs.forEach(function (x) { x.src.width = x.src.height = 0; }); return t; });
+      task = a[0].getDocument({ data: new Uint8Array(a[1]), isEvalSupported: false, disableAutoFetch: true, disableStream: true });
+      return task.promise;
+    }).then(function (doc) {
+      var n = Math.min(doc.numPages, MAX_PAGES), pages = [], i, text = '';
+      for (i = 1; i <= n; i++) pages.push(i);
+      return pages.reduce(function (p, no) {
+        return p.then(function () { return doc.getPage(no).then(function (pg) { return pg.getTextContent().then(function (tc) { text += pageLines(tc.items) + '\n'; }); }); });
+      }, Promise.resolve()).then(function () {
+        if (text.replace(/\s/g, '').length >= 20) return text;
+        // no text inside (a scanned PDF): draw one page at a time and read it like a scan
+        if (!(window.TITI_SCAN && window.WebAssembly)) throw new Error('Reading pictures is not available here. Paste the bill text instead.');
+        var list = pages.map(function (no) {
+          var c = null;
+          return {
+            load: function () {
+              return doc.getPage(no).then(function (pg) {
+                var v1 = pg.getViewport({ scale: 1 }), sc = Math.min(2, 2200 / Math.max(v1.width, v1.height, 1)), vp = pg.getViewport({ scale: sc });
+                c = document.createElement('canvas'); c.width = Math.max(1, Math.round(vp.width)); c.height = Math.max(1, Math.round(vp.height));
+                return pg.render({ canvasContext: c.getContext('2d'), viewport: vp, canvas: c }).promise.then(function () { return { src: c, w: c.width, h: c.height }; });
+              });
+            },
+            free: function () { if (c) { c.width = c.height = 0; c = null; } }
+          };
         });
+        return window.TITI_SCAN.readImages(list).then(function (t) { list.forEach(function (x) { x.free(); }); return t; }, function (e) { list.forEach(function (x) { x.free(); }); throw e; });
       });
-    });
+    }).then(function (t) { done(); return t; }, function (e) { done(); throw e; });
   }
   function readImage(file) {
     var make = window.createImageBitmap ? window.createImageBitmap(file) : Promise.reject(new Error('x'));
     return make.then(function (bmp) {
       var item = { src: bmp, w: bmp.width, h: bmp.height };
-      return window.TITI_SCAN.readImages([item]).then(function (t) { if (bmp.close) bmp.close(); return t; });
+      function close() { try { if (bmp.close) bmp.close(); } catch (e) { /* ignore */ } }
+      return window.TITI_SCAN.readImages([item]).then(function (t) { close(); return t; }, function (e) { close(); throw e; });
     }, function () { throw new Error('This picture could not be opened. Try a JPG, PNG or PDF.'); });
   }
   function read(file) {
     if (!file) return Promise.reject(new Error('No file chosen.'));
     if (file.size > MAX_BYTES) return Promise.reject(new Error('This file is too big (over 15 MB).'));
     var isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
-    if (!isPdf && !/^image\//.test(file.type || '')) return Promise.reject(new Error('Choose a PDF or a picture.'));
+    var isImg = file.type ? (/^image\//.test(file.type) && file.type !== 'image/svg+xml') : IMG_EXT.test(file.name || '');
+    if (!isPdf && !isImg) return Promise.reject(new Error('Choose a PDF or a picture.'));
     if (!isPdf && !(window.TITI_SCAN && window.WebAssembly)) return Promise.reject(new Error('Reading pictures is not available here. Paste the bill text instead.'));
     return (isPdf ? readPdf(file) : readImage(file)).then(function (t) {
       if (String(t).replace(/\s/g, '').length < 8) throw new Error('No text found in this file.');
