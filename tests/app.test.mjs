@@ -252,6 +252,29 @@ for (const kind of kinds) {
           await page.locator('[data-act="back"]').click();
         });
 
+        await t.test('v1.4.2: search boxes have a clear (x) button', async () => {
+          await page.locator('nav button', { hasText: 'Plan' }).click();
+          assert.equal(await page.locator('.search .clr').count(), 0, 'no x when the box is empty');
+          await page.fill('#q', 'tomato');
+          assert.equal(await page.locator('.search .clr').count(), 1, 'x shows when there is text');
+          const bb = await page.locator('.search .clr').boundingBox();
+          assert.ok(bb.width >= 44 && bb.height >= 44, 'x touch target at least 44 px');
+          await page.locator('.search .clr').click();
+          assert.equal(await page.inputValue('#q'), '');
+          assert.equal(await page.locator('.search .clr').count(), 0);
+          assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'q', 'keyboard stays open');
+          await page.locator('.search [data-act="add"]').click();
+          const all = await page.locator('#pgrid button').count();
+          assert.equal(await page.locator('#pclr').isVisible(), false);
+          await page.fill('#psearch', 'wine');
+          assert.equal(await page.locator('#pclr').isVisible(), true);
+          assert.ok((await page.locator('#pgrid button').count()) < all);
+          await page.locator('#pclr').click();
+          assert.equal(await page.inputValue('#psearch'), '');
+          assert.equal(await page.locator('#pgrid button').count(), all);
+          await page.click('.sheet [data-act="closesheet"]');
+        });
+
         await t.test('no double-tap zoom, Shop tab badge counts items still to buy', async () => {
           assert.equal(await page.evaluate(() => getComputedStyle(document.body).touchAction), 'manipulation');
           await page.locator('nav button', { hasText: 'Plan' }).click();
