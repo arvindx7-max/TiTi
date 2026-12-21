@@ -138,6 +138,7 @@ test('sync: two phones stay in step, the server only holds scrambled data', asyn
   assert.equal((await state(a)).sel.milk, undefined);
 
   // idle polling reads nothing (so the free daily quota is safe)
+  await now(a); await now(b); await now(a); await now(b);   // each phone first reads back its own last changes
   const before = fs.reads; await now(a); await now(b);
   assert.equal(fs.reads, before);
   assert.deepEqual([a.errors, b.errors], [[], []]);
