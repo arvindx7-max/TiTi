@@ -1,7 +1,7 @@
 /* TiTi v1 – plan, shop, enjoy. Local-only data (browser storage on this device). */
 'use strict';
 (function () {
-  var VERSION = 'v1.4.2';
+  var VERSION = 'v1.4.3';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};

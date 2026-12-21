@@ -275,6 +275,15 @@ for (const kind of kinds) {
           await page.click('.sheet [data-act="closesheet"]');
         });
 
+        await t.test('v1.4.3: baby bib picture has a transparent neck hole', async () => {
+          const a = await page.evaluate(() => new Promise((res) => {
+            const im = new Image();
+            im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 256, 256); res(x.getImageData(125, 70, 1, 1).data[3]); };
+            im.src = 'img/baby-bib.webp';
+          }));
+          assert.equal(a, 0);
+        });
+
         await t.test('no double-tap zoom, Shop tab badge counts items still to buy', async () => {
           assert.equal(await page.evaluate(() => getComputedStyle(document.body).touchAction), 'manipulation');
           await page.locator('nav button', { hasText: 'Plan' }).click();
