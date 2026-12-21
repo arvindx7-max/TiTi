@@ -7,7 +7,7 @@ let pw;
 try { pw = require('playwright'); } catch { pw = require(process.env.PLAYWRIGHT_PATH || '/opt/npm-tools/node_modules/playwright'); }
 export const { chromium, webkit } = pw;
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.mjs': 'text/javascript' };
 export function serve() {
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {

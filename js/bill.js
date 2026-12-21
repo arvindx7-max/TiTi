@@ -1,0 +1,136 @@
+/* TiTi bill reader: turns the text of a German till receipt into lines (name, amount, price) and links lines to items.
+   Pure functions, no page access. The text is read on this device and is never sent anywhere. */
+(function (root) {
+  'use strict';
+  function norm(s) { return String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/é/g, 'e').trim(); }
+  function num(s) { return parseFloat(String(s).replace(',', '.')); }
+  function r2(x) { return Math.round(x * 100) / 100; }
+  var TOTAL_RE = /^(summe|gesamt|gesamtbetrag|endbetrag|zu zahlen|zahlbetrag|total)\b/;
+  var SKIP_RE = /^(zwischensumme|subtotal|ec|karte|bar|girocard|visa|mastercard|maestro|rueckgeld|zahlung|mwst|ust|steuer|netto|brutto|ihr einkauf|vielen dank|bon|beleg|kasse|datum|uhrzeit|tel|www|steuernr|ust id)\b/;
+  var DEPOSIT_RE = /\b(pfand|leergut|einweg|mehrweg)\b/;
+  var DISCOUNT_RE = /\b(rabatt|coupon|gutschein|preisvorteil|aktion|sparen|nachlass)\b/;
+  var VOID_RE = /\b(storno|void|korrektur)\b/;
+  var NOISE = ['bio', 'frisch', 'frische', 'lose', 'stk', 'stueck', 'st', 'pck', 'pkg', 'pk', 'kg', 'g', 'ml', 'l', 'eur', 'x', 'ca', 'gr', 'kl', 'mini', 'maxi', 'xl'];
+  // price at the end of a line, e.g. "1,29 A", "1,29 EUR", "0,25-" (a minus behind the number)
+  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?\s*[a-c1-3*]?\s*$/i;
+  // "2 x 1,29" or "0,512 kg x 2,99 EUR/kg": the amount and the unit price, at the start of a line or after a name
+  var QTY = /(\d+(?:[.,]\d+)?)\s*(kg|g|l|stk|st|stueck|pck)?\s*[x*]\s*(\d{1,4}[.,]\d{2})\s*(?:eur|€)?\s*(?:\/\s*(kg|l|stk|st|pck)\.?)?/i;
+
+  function priceOf(line) {
+    var m = PRICE_END.exec(line);
+    if (!m) return null;
+    var v = num(m[1]); if (m[2] === '-') v = -Math.abs(v);
+    return { v: v, at: m.index };
+  }
+  function qtyOf(line) {
+    var m = QTY.exec(line);
+    if (!m) return null;
+    var q = num(m[1]), u = (m[2] || '').toLowerCase(), per = (m[4] || '').toLowerCase(), up = num(m[3]);
+    if (u === 'g') { q = q / 1000; u = 'kg'; }
+    if (u === 'kg' || per === 'kg') u = 'kg'; else if (u === 'l' || per === 'l') u = 'L'; else u = 'pc';
+    return { q: q, u: u, up: up, at: m.index, len: m[0].length };
+  }
+  function tidy(name) {
+    return String(name || '').replace(/[|_*#]+/g, ' ').replace(/^\s*\d{3,}\s+/, '').replace(/\s+[a-c]\s*$/i, '').replace(/\s{2,}/g, ' ').trim();
+  }
+  function hasLetters(s) { return /[a-zäöüß]{2}/i.test(s); }
+
+  // Reads the whole text. Returns { lines, total, sum, ok }.
+  function parseBill(text) {
+    var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    var lines = [], total = null, pending = null, names = [], prices = [], i;
+    function addItem(name, q, u, up, price, extra) {
+      var l = { raw: name, name: tidy(name), qty: q, unit: u, unitPrice: up, price: r2(price), kind: 'item', flags: [] };
+      if (q != null && up != null && Math.abs(r2(q * up) - l.price) > 0.02) l.flags.push('sum');
+      if (Math.abs(l.price) > 50) l.flags.push('big');
+      if (!l.name || !hasLetters(l.name)) l.flags.push('name');
+      lines.push(l); pending = null; return l;
+    }
+    for (i = 0; i < raw.length; i++) {
+      var line = raw[i], n = norm(line), p = priceOf(line), q;
+      if (TOTAL_RE.test(n)) { if (p) total = Math.abs(p.v); if (total != null) break; continue; }
+      if (SKIP_RE.test(n)) continue;
+      if (p && VOID_RE.test(n)) {
+        var amt = Math.abs(p.v), at = -1, k;
+        for (k = lines.length - 1; k >= 0; k--) if (lines[k].kind === 'item' && Math.abs(lines[k].price) === amt) { at = k; break; }
+        if (at < 0) for (k = lines.length - 1; k >= 0; k--) if (lines[k].kind === 'item') { at = k; break; }
+        if (at >= 0) lines.splice(at, 1);
+        pending = null; continue;
+      }
+      if (p && DEPOSIT_RE.test(n)) { lines.push({ raw: line, name: 'Deposit', qty: null, unit: null, unitPrice: null, price: r2(p.v), kind: 'deposit', flags: [] }); pending = null; continue; }
+      if (p && p.v < 0) { lines.push({ raw: line, name: tidy(line.slice(0, p.at)) || 'Discount', qty: null, unit: null, unitPrice: null, price: r2(p.v), kind: 'discount', flags: [] }); pending = null; continue; }
+      if (p && DISCOUNT_RE.test(n)) { lines.push({ raw: line, name: tidy(line.slice(0, p.at)), qty: null, unit: null, unitPrice: null, price: r2(-Math.abs(p.v)), kind: 'discount', flags: [] }); pending = null; continue; }
+      q = qtyOf(line);
+      if (q && q.at === 0 && pending) { var t2 = priceOf(line.slice(q.len)); addItem(pending, q.q, q.u, q.up, t2 ? t2.v : r2(q.q * q.up)); continue; }
+      if (q && q.at > 0 && hasLetters(line.slice(0, q.at))) { var t3 = priceOf(line.slice(q.at + q.len)); addItem(line.slice(0, q.at), q.q, q.u, q.up, t3 ? t3.v : r2(q.q * q.up)); continue; }
+      if (p) {
+        var nm = line.slice(0, p.at).trim();
+        if (hasLetters(nm)) { addItem(nm, 1, 'pc', p.v, p.v); continue; }
+        prices.push(p.v); continue;
+      }
+      if (hasLetters(line) && line.length >= 3) { pending = line; names.push(line); }
+    }
+    // names and prices printed in two columns: pair them in order when the counts agree
+    if (!lines.some(function (l) { return l.kind === 'item'; }) && names.length && names.length === prices.length) {
+      names.forEach(function (nm, k) { addItem(nm, 1, 'pc', prices[k], prices[k]); });
+    }
+    var sum = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
+    return { lines: lines, total: total, sum: sum, ok: total != null && Math.abs(sum - total) <= 0.01 };
+  }
+
+  // ---------- linking a till name to an item ----------
+  function tokensOf(name) {
+    return norm(name).replace(/[0-9.,]+/g, ' ').split(/[^a-z]+/).filter(function (t) { return t.length >= 2 && NOISE.indexOf(t) === -1; });
+  }
+  function keyOf(name) { return tokensOf(name).join(' '); }
+  function lev1(a, b) {
+    if (a === b) return true;
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    var i = 0, j = 0, e = 0;
+    while (i < la && j < lb) {
+      if (a.charAt(i) === b.charAt(j)) { i++; j++; continue; }
+      if (++e > 1) return false;
+      if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+    }
+    return e + (la - i) + (lb - j) <= 1;
+  }
+  function wordScore(tokens, w) {
+    var parts = w.split(' '), hit = 0, best = 0, k, t;
+    for (k = 0; k < parts.length; k++) {
+      var pw = parts[k], ok = 0;
+      for (t = 0; t < tokens.length; t++) {
+        var tk = tokens[t];
+        if (tk === pw || tk === pw + 's' || tk === pw + 'n' || tk === pw + 'en' || tk === pw + 'e') ok = Math.max(ok, 10);
+        else if (pw.length >= 4 && tk.length > pw.length && tk.slice(-pw.length) === pw) ok = Math.max(ok, 5);
+        else if (tk.length >= 5 && pw.length >= 5 && pw.indexOf(tk) === 0) ok = Math.max(ok, 4);
+        else if (tk.length >= 5 && pw.length >= 5 && lev1(tk, pw)) ok = Math.max(ok, 3);
+      }
+      if (!ok) return 0;
+      hit += ok;
+    }
+    best = hit + (parts.length > 1 ? 5 * parts.length : 0) + Math.min(w.length, 12) / 20;
+    return best;
+  }
+  // cands: [{ id, words: ['phrase', ...] }]; learned: { 'till key': id }. Returns { id, how, cands }.
+  function matchName(name, cands, learned) {
+    var tokens = tokensOf(name), key = tokens.join(' ');
+    if (!tokens.length) return { id: null, how: 'none', cands: [] };
+    if (learned && Object.prototype.hasOwnProperty.call(learned, key)) return { id: learned[key], how: 'learned', cands: [learned[key]] };
+    var scored = [];
+    cands.forEach(function (c) {
+      var best = 0, extra = 0;
+      c.words.forEach(function (w) { var s = wordScore(tokens, norm(w)); if (s > best) { extra += best ? 0.5 : 0; best = s; } else if (s) extra += 0.5; });
+      if (best) scored.push({ id: c.id, s: best + Math.min(extra, 2) });
+    });
+    if (!scored.length) return { id: null, how: 'none', cands: [] };
+    scored.sort(function (a, b) { return b.s - a.s; });
+    var top = scored[0], ids = scored.slice(0, 4).map(function (x) { return x.id; });
+    if (scored.length > 1 && scored[1].s >= top.s - 0.25) return { id: null, how: 'ambiguous', cands: ids };
+    if (top.s < 3) return { id: null, how: 'weak', cands: ids };
+    return { id: top.id, how: 'word', cands: ids };
+  }
+
+  var api = { parseBill: parseBill, matchName: matchName, keyOf: keyOf, tokensOf: tokensOf, norm: norm };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TITI_BILL = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -30,13 +30,14 @@ Never paste real data: Never put real statement content, exports, logs or person
 - Never repeat a suspected personal value in a chat message, commit, pull request or review text; give file and line only.
 
 ## Mock data ledger (the only values tests may use)
-- Items: `Test Item Alpha`, `Test Item Beta`
-- Sections: `Test Section Beta`
+- Items: `Test Item Alpha`, `Test Item Beta`, `Test Item Gamma`, `Test Extra Item`
+- Sections: `Test Section Beta`, `Test Section Alpha`
+- Shop name: `Test Shop One`; invented bill text built only from these names plus invented prices (for example `1,29`), words such as `testalpha`, `SUMME` and `PFAND`; backup passphrase `test-passphrase-only`
 - Notes: `test note`
 - Dates in tests: the browser's current date (nothing hardcoded)
 
 ## Layout
-- `index.html`, `css/app.css`, `js/data.js` (built-in catalogue, meals, unit rules, picture words), `js/app.js` (all behaviour), `js/sync.js` + `js/sync-config.js` (v2 sync: locked records, Firestore over fetch, 5 s polling), `docs/firestore.rules` (database rules, no secret), `sw.js` (offline cache; `VERSION` is bumped every release), `manifest.webmanifest`
+- `index.html`, `css/app.css`, `js/data.js` (built-in catalogue with German names, meals, unit rules, picture words), `js/bill.js` (reads bill text, matches till names to items), `js/scan.js` (in-app camera scanner), `js/upload.js` (reads a bill PDF or picture), `ocr/` (bundled Tesseract.js reader, Apache-2.0, see `ocr/NOTICE.txt`), `pdf/` (bundled PDF.js, Apache-2.0, see `pdf/NOTICE.txt`), `js/app.js` (all behaviour), `js/sync.js` + `js/sync-config.js` (v2 sync: locked records, Firestore over fetch, 5 s polling), `docs/firestore.rules` (database rules, no secret), `sw.js` (offline cache; `VERSION` is bumped every release), `manifest.webmanifest`
 - `img/` 256 px WebP illustrations, `icons/` app icon and logo mark
 - `tests/` node:test + Playwright (`BROWSERS=chromium,webkit npm test`); locally set `CHROME_PATH`
 
