@@ -1,0 +1,2 @@
+PDF.js v6.2.108 (legacy build), Apache License 2.0, full text in LICENSE-pdfjs.txt. Source: https://github.com/mozilla/pdf.js
+Used only to read the text of a bill PDF on the phone. The file is not stored or sent anywhere.

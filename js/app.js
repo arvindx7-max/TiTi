@@ -5,7 +5,7 @@
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
-  var BILL = window.TITI_BILL, SCAN = window.TITI_SCAN || null;
+  var BILL = window.TITI_BILL, SCAN = window.TITI_SCAN || null, UPLOAD = window.TITI_UPLOAD || null;
 
   // ---------- helpers ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -621,6 +621,7 @@
       hd += '<p class="syncp">Scan the bill with the camera. The picture is read on this phone and thrown away. It is not saved to Photos and never sent anywhere.</p>';
       hd += '<button class="primary" data-act="scanbill"' + (SCAN && SCAN.supported() ? '' : ' disabled') + '>Scan bill</button>';
       if (!(SCAN && SCAN.supported())) hd += '<p class="syncp">Scanning is not available here. Paste the bill text instead.</p>';
+      hd += '<label class="primary alt2 filebtn" role="button">' + (b.busy ? 'Reading the file…' : 'Choose a PDF or picture') + '<input id="billfile" type="file" accept="application/pdf,image/*"' + (b.busy ? ' disabled' : '') + '></label><p class="syncp">A bill PDF from your email works best. The file is read on this phone and is not stored.</p>';
       hd += '<div class="lbl"><span>Or paste the bill text</span></div><textarea id="billtext" class="unlist" rows="6" placeholder="Paste the bill text here" autocomplete="off" autocapitalize="off" spellcheck="false">' + esc(b.text || '') + '</textarea>';
       if (b.msg) hd += '<p class="syncmsg" role="alert">' + esc(b.msg) + '</p>';
       return hd + '<button class="alt" data-act="readbill" style="width:100%;display:block">Read pasted text</button></main>';
@@ -677,11 +678,11 @@
     }).join('') + '</div></main>';
   }
   function viewSpending() {
-    var h = viewPageHead('Spending').replace('data-act="back"', 'data-act="settingsback"') + '<main>', months = {}, tot = 0, extra = 0, itemTot = 0;
+    var h = viewPageHead('Spending').replace('data-act="back"', 'data-act="settingsback"') + '<main>', months = {}, extra = 0, itemTot = 0;
     S.history.forEach(function (t) {
       if (!t.bill) return;
       var d = new Date(t.ts), k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2), m = months[k] = months[k] || { sum: 0, secs: {} };
-      m.sum += t.bill.total || 0; tot += t.bill.total || 0;
+      m.sum += t.bill.total || 0;
       t.bill.lines.forEach(function (l) { if (l.kind !== 'item') return; itemTot += l.price; var c = l.id ? itemBy[l.id] : null, sid = c ? c.sec : 'other'; m.secs[sid] = (m.secs[sid] || 0) + l.price; if (l.extra) extra += l.price; });
     });
     var keys = Object.keys(months).sort().reverse();
@@ -810,8 +811,8 @@
       SCAN.open().then(function (text) { if (!U.bill) return; U.bill.text = text; readBill(); render(); }, function (e) { if (U.bill && e && e.message !== 'cancelled') { U.bill.msg = e.message; render(); } });
     },
     pickline: function (t) { U.sheet = { kind: 'line', k: +t.dataset.k, pq: '' }; },
-    setline: function (t) { var l = U.bill.lines[U.sheet.k]; l.id = t.dataset.id; l.how = 'user'; l.user = true; l.isNew = false; l.skip = false; l.flags = []; U.sheet = null; },
-    newline: function () { var l = U.bill.lines[U.sheet.k]; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; U.sheet = null; },
+    setline: function (t) { var l = U.bill.lines[U.sheet.k]; l.id = t.dataset.id; l.how = 'user'; l.user = true; l.isNew = false; l.skip = false; l.flags = []; recheckBill(); U.sheet = null; },
+    newline: function () { var l = U.bill.lines[U.sheet.k]; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; recheckBill(); U.sheet = null; },
     skipline: function () { var l = U.bill.lines[U.sheet.k]; l.skip = true; recheckBill(); U.sheet = null; },
     okline: function () { var l = U.bill.lines[U.sheet.k]; l.checked = true; l.flags = []; U.sheet = null; },
     savebill: function () { var n = U.bill.lines.filter(lineNeedsCheck).length; if (n && !U.bill.warned) { U.bill.warned = true; say(n + ' lines still need a check. Tap Save bill again to save anyway.'); return; } saveBill(); },
@@ -842,9 +843,10 @@
       if (!bk.confirm) { bk.confirm = true; return; }
       bk.busy = true; bk.msg = '';
       openBackup(bk.text, bk.rpass).then(function (s) {
-        try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { U.backup.busy = false; U.backup.confirm = false; U.backup.msg = 'This phone could not store the backup. Nothing was changed.'; render(); return; }
+        if (U.backup !== bk) return;
+        try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { bk.busy = false; bk.confirm = false; bk.msg = 'This phone could not store the backup. Nothing was changed.'; render(); return; }
         S = load(); index(); U.backup = null; U.sheet = null; U.bill = null; U.sub = null; save(); say('Backup restored'); render();
-      }, function (e) { U.backup.busy = false; U.backup.confirm = false; U.backup.msg = e.message; render(); });
+      }, function (e) { if (U.backup !== bk) return; bk.busy = false; bk.confirm = false; bk.msg = e.message; render(); });
     },
     openun: function () { U.sheet = { kind: 'unmatched', confirm: false }; },
     copyun: function () {
@@ -873,7 +875,12 @@
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t.dataset.qty) { var p = t.value.split('|'); S.sel[t.dataset.qty] = { q: parseFloat(p[0]), u: p[1] }; save(); render(); }
-    else if (t.id === 'rfile' && U.backup) { var f = t.files && t.files[0]; if (!f) return; if (f.size > 5e6) { U.backup.msg = 'This file is too big to be a TiTi backup.'; render(); return; } U.backup.confirm = false; f.text().then(function (x) { if (!U.backup) return; U.backup.text = x; U.backup.ok = true; U.backup.msg = 'File chosen: ' + f.name.slice(0, 40); render(); }, function () { if (!U.backup) return; U.backup.msg = 'This file could not be read.'; render(); }); }
+    else if (t.id === 'rfile' && U.backup) { var f = t.files && t.files[0]; U.backup.text = ''; U.backup.ok = false; U.backup.confirm = false; if (!f) return; if (f.size > 5e6) { U.backup.msg = 'This file is too big to be a TiTi backup.'; render(); return; } U.backup.confirm = false; f.text().then(function (x) { if (!U.backup) return; U.backup.text = x; U.backup.ok = true; U.backup.msg = 'File chosen: ' + f.name.slice(0, 40); render(); }, function () { if (!U.backup) return; U.backup.msg = 'This file could not be read.'; render(); }); }
+    else if (t.id === 'billfile' && U.bill) {
+      var bf = t.files && t.files[0]; if (!bf || !UPLOAD) return;
+      var ub = U.bill; ub.busy = true; ub.msg = ''; render();
+      UPLOAD.read(bf).then(function (text) { if (U.bill !== ub) return; ub.busy = false; ub.text = text; readBill(); render(); }, function (e) { if (U.bill !== ub) return; ub.busy = false; ub.msg = e.message; render(); });
+    }
     else if (t.id === 'ssec' && U.sheet) { U.sheet.sec = t.value; U.sheet.secAuto = false; U.sheet.secGuess = false; render(); }
   });
   app.addEventListener('keydown', function (e) {

@@ -14,10 +14,10 @@
     });
   }
   // grey, stretched contrast, enough pixels for small print
-  function prepare(video) {
-    var w = video.videoWidth, h = video.videoHeight, k = Math.min(2200 / Math.max(w, h), 2);
+  function prepare(src, w, h) {
+    var k = Math.min(2200 / Math.max(w, h), 2);
     var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
-    var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(video, 0, 0, c.width, c.height);
+    var x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height);
     var im = x.getImageData(0, 0, c.width, c.height), d = im.data, hist = new Uint32Array(256), i, g;
     for (i = 0; i < d.length; i += 4) { g = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; d[i] = g; hist[g]++; }
     var n = c.width * c.height, lo = 0, hi = 255, acc = 0;
@@ -27,6 +27,20 @@
     for (i = 0; i < d.length; i += 4) { g = Math.max(0, Math.min(255, ((d[i] - lo) * 255) / span)); d[i] = d[i + 1] = d[i + 2] = g; d[i + 3] = 255; }
     x.putImageData(im, 0, 0);
     return c;
+  }
+  // Reads the text of one or more pictures (canvases or bitmaps) on this phone. Nothing is kept.
+  function readImages(list) {
+    var worker = null, out = [];
+    return loadLib().then(function () {
+      return window.Tesseract.createWorker('deu', 1, { workerPath: OCR + 'worker.min.js', corePath: OCR, langPath: OCR, gzip: false, workerBlobURL: false, cacheMethod: 'none' });
+    }).then(function (w) {
+      worker = w;
+      return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+    }).then(function () {
+      return list.reduce(function (p, item) {
+        return p.then(function () { var c = prepare(item.src, item.w, item.h); return worker.recognize(c).then(function (r) { c.width = c.height = 0; out.push((r && r.data && r.data.text) || ''); }); });
+      }, Promise.resolve());
+    }).then(function () { return worker.terminate(); }).then(function () { return out.join('\n'); }, function (e) { if (worker) { try { worker.terminate(); } catch (e2) { /* ignore */ } } throw e; });
   }
   function open() {
     return new Promise(function (resolve, reject) {
@@ -59,8 +73,9 @@
       go.addEventListener('click', function () {
         if (!video.videoWidth) return;
         go.disabled = true; msg.textContent = 'Reading the bill…';
-        var canvas = prepare(video); stop();
+        var canvas = prepare(video, video.videoWidth, video.videoHeight); stop();
         loadLib().then(function () {
+          if (done) throw new Error('cancelled');
           return window.Tesseract.createWorker('deu', 1, { workerPath: OCR + 'worker.min.js', corePath: OCR, langPath: OCR, gzip: false, workerBlobURL: false, cacheMethod: 'none' });
         }).then(function (w) {
           worker = w;
@@ -82,5 +97,5 @@
       start();
     });
   }
-  window.TITI_SCAN = { supported: supported, open: open };
+  window.TITI_SCAN = { supported: supported, open: open, readImages: readImages };
 })();

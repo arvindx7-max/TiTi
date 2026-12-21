@@ -282,3 +282,103 @@ test('v4 cancelling the scanner while reading releases everything', async (t) =>
   assert.equal(await page.locator('.scanov').count(), 0);
   assert.equal(await page.evaluate(() => document.querySelector('video')), null);
 });
+
+// ---- bill file upload: PDF with text, picture, PDF that is only a picture ----
+import { createRequire } from 'node:module';
+const req = createRequire(import.meta.url);
+const { PDFDocument, StandardFonts } = req(process.env.PDFLIB_PATH || '/opt/npm-tools/node_modules/pdf-lib');
+const RECEIPT = ['TEST SHOP ONE', 'TESTALPHA 1,29 A', 'TESTBETA 2,49 B', 'SUMME EUR 3,78'];
+
+async function textPdf() {
+  const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Courier), pg = doc.addPage([400, 400]);
+  RECEIPT.forEach((l, k) => pg.drawText(l, { x: 30, y: 350 - k * 30, size: 14, font }));
+  return Buffer.from(await doc.save());
+}
+async function receiptPng(page) {
+  const b64 = await page.evaluate((lines) => {
+    const c = document.createElement('canvas'); c.width = 1000; c.height = 700; const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 1000, 700); x.fillStyle = '#000'; x.font = 'bold 44px monospace';
+    lines.forEach((l, k) => x.fillText(l, 40, 90 + k * 110));
+    return c.toDataURL('image/png').split(',')[1];
+  }, RECEIPT);
+  return Buffer.from(b64, 'base64');
+}
+async function chooseFile(page, file) {
+  await page.setInputFiles('#billfile', file);
+  await page.waitForSelector('.bsum', { timeout: 90000 });
+}
+
+test('v4 upload: a PDF with text is read without any picture reading', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page, errors } = await open(browser);
+  await toBill(page);
+  await chooseFile(page, { name: 'bill.pdf', mimeType: 'application/pdf', buffer: await textPdf() });
+  assert.match(await page.locator('.bsum').innerText(), /3,78/);
+  assert.equal(await page.locator('.brow', { hasText: 'TESTALPHA' }).count(), 1);
+  assert.deepEqual(errors, []);
+});
+
+test('v4 upload: a picture is read on the phone', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page } = await open(browser);
+  await toBill(page);
+  await chooseFile(page, { name: 'bill.png', mimeType: 'image/png', buffer: await receiptPng(page) });
+  assert.match(await page.locator('.bsum').innerText(), /3,78/);
+});
+
+test('v4 upload: a PDF that is only a picture is read like a scan', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page } = await open(browser);
+  const doc = await PDFDocument.create(), img = await doc.embedPng(await receiptPng(page)), pg = doc.addPage([500, 350]);
+  pg.drawImage(img, { x: 0, y: 0, width: 500, height: 350 });
+  await toBill(page);
+  await chooseFile(page, { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) });
+  assert.match(await page.locator('.bsum').innerText(), /3,78/);
+});
+
+test('v4 upload: wrong, empty and huge files give a clear message', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page } = await open(browser);
+  await toBill(page);
+  await page.setInputFiles('#billfile', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await page.waitForSelector('.syncmsg');
+  assert.match(await page.locator('.syncmsg').innerText(), /PDF or a picture/);
+  await page.setInputFiles('#billfile', { name: 'bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 broken') });
+  await page.waitForFunction(() => /could not be read/.test(document.querySelector('.syncmsg')?.textContent || ''), null, { timeout: 30000 });
+  await page.setInputFiles('#billfile', { name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(16 * 1024 * 1024) });
+  await page.waitForFunction(() => /too big/.test(document.querySelector('.syncmsg')?.textContent || ''));
+});
+
+test('v4 review fixes 2: un-skipping updates the total, a second bad file clears the first', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page } = await open(browser);
+  await toBill(page);
+  await page.fill('#billtext', 'TESTALPHA 1,29 A\nZZ NOTFOOD 3,00 A\nSUMME 1,29');
+  await page.locator('[data-act="readbill"]').click();
+  await page.locator('.brow', { hasText: 'ZZ NOTFOOD' }).click();
+  await page.locator('[data-act="skipline"]').click();
+  assert.match(await page.locator('.bsum').innerText(), /lines add up/);
+  // a skipped line is not shown; read the text again, skip, and put it back through the sheet is covered by recheck on setline/newline
+  await page.locator('[data-act="billagain"]').click();
+  await page.locator('[data-act="readbill"]').click();
+  await page.locator('.brow', { hasText: 'ZZ NOTFOOD' }).click();
+  await page.locator('[data-act="newline"]').click();
+  assert.match(await page.locator('.bsum').innerText(), /check them/);
+  // backup: first a valid-looking file, then a too-big one
+  await page.locator('[data-act="billback"]').click();
+  await page.locator('[data-act="settingsback"]').click();
+  await page.locator('[data-act="openbackup"]').click();
+  await page.locator('[data-act="bkrestore"]').click();
+  await page.setInputFiles('#rfile', { name: 'a.titibackup', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await page.waitForFunction(() => window.__TITI && document.querySelector('.syncp, .syncmsg'));
+  await page.setInputFiles('#rfile', { name: 'big.titibackup', mimeType: 'application/json', buffer: Buffer.alloc(5_100_000) });
+  await page.waitForFunction(() => /too big/.test(document.querySelector('.syncmsg')?.textContent || ''));
+  await page.fill('#rpass', 'test-passphrase-only');
+  await page.locator('[data-act="dorestore"]').click();
+  assert.match(await page.locator('.syncmsg').innerText(), /Choose a backup file first/);
+});

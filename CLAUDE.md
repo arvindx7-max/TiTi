@@ -37,7 +37,7 @@ Never paste real data: Never put real statement content, exports, logs or person
 - Dates in tests: the browser's current date (nothing hardcoded)
 
 ## Layout
-- `index.html`, `css/app.css`, `js/data.js` (built-in catalogue with German names, meals, unit rules, picture words), `js/bill.js` (reads bill text, matches till names to items), `js/scan.js` (in-app camera scanner), `ocr/` (bundled Tesseract.js reader, Apache-2.0, see `ocr/NOTICE.txt`), `js/app.js` (all behaviour), `js/sync.js` + `js/sync-config.js` (v2 sync: locked records, Firestore over fetch, 5 s polling), `docs/firestore.rules` (database rules, no secret), `sw.js` (offline cache; `VERSION` is bumped every release), `manifest.webmanifest`
+- `index.html`, `css/app.css`, `js/data.js` (built-in catalogue with German names, meals, unit rules, picture words), `js/bill.js` (reads bill text, matches till names to items), `js/scan.js` (in-app camera scanner), `js/upload.js` (reads a bill PDF or picture), `ocr/` (bundled Tesseract.js reader, Apache-2.0, see `ocr/NOTICE.txt`), `pdf/` (bundled PDF.js, Apache-2.0, see `pdf/NOTICE.txt`), `js/app.js` (all behaviour), `js/sync.js` + `js/sync-config.js` (v2 sync: locked records, Firestore over fetch, 5 s polling), `docs/firestore.rules` (database rules, no secret), `sw.js` (offline cache; `VERSION` is bumped every release), `manifest.webmanifest`
 - `img/` 256 px WebP illustrations, `icons/` app icon and logo mark
 - `tests/` node:test + Playwright (`BROWSERS=chromium,webkit npm test`); locally set `CHROME_PATH`
 

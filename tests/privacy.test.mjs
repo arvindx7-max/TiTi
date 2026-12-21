@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT_DIR } from './helpers.mjs';
 
-const SKIP = new Set(['node_modules', '.git', 'test-results', 'img', 'icons', 'ocr']); // ocr/ holds bundled third-party reader files (checked below)
+const SKIP = new Set(['node_modules', '.git', 'test-results', 'img', 'icons', 'ocr', 'pdf']); // ocr/ holds bundled third-party reader files (checked below)
 function walk(d, out = []) {
   for (const f of fs.readdirSync(d)) {
     if (SKIP.has(f)) continue;
@@ -39,4 +39,8 @@ test('zip and config files are not in the repo folder', () => {
 test('ocr folder holds only the known third-party reader files with their licences', () => {
   const have = fs.readdirSync(path.join(ROOT_DIR, 'ocr')).sort();
   assert.deepEqual(have, ['LICENSE-tesseract.js-core.txt', 'LICENSE-tesseract.js.txt', 'NOTICE.txt', 'deu.traineddata', 'tesseract-core-simd-lstm.wasm.js', 'tesseract.min.js', 'worker.min.js']);
+});
+
+test('pdf folder holds only the known third-party PDF.js files with their licence', () => {
+  assert.deepEqual(fs.readdirSync(path.join(ROOT_DIR, 'pdf')).sort(), ['LICENSE-pdfjs.txt', 'NOTICE.txt', 'pdf.min.mjs', 'pdf.worker.min.mjs']);
 });
