@@ -10,10 +10,10 @@ var SECTIONS = [
 
 // Pastel tile tints, cycled for sections added later: [light bg, light border, dark bg, dark border]
 var TINTS = [
-  ['#E6F0D8', '#C9DDB4', '#1D3A28', '#2F5A3C'], ['#FCE5DC', '#F2C6B4', '#3A2723', '#5A3A32'], ['#ECEFEA', '#D3D9D0', '#243231', '#3A4A47'],
-  ['#FCE3D6', '#F1C2AB', '#3A2620', '#5A3B30'], ['#FCEBD3', '#F0D1A3', '#3A3020', '#5A4A2E'], ['#FBEECB', '#EDD796', '#383320', '#57502E'],
-  ['#E3EDF4', '#C3D5E3', '#1F2F3A', '#30485A'], ['#FDEBD5', '#F3CC9E', '#3A2E1E', '#5A462C'], ['#F8E3E4', '#ECC3C6', '#3A242A', '#5A3840'], ['#E2F1F0', '#BFDCDA', '#1D3433', '#2F5553'],
-  ['#FAF1D9', '#EADCAE', '#33301F', '#504A30'], ['#EFE6F4', '#D9C8E4', '#2E2336', '#473559']
+  ['#E6F0D8', '#C9DDB4', '#37481E', '#5C7934'], ['#FCE5DC', '#F2C6B4', '#482A1E', '#794834'], ['#ECEFEA', '#D3D9D0', '#2F481E', '#507934'],
+  ['#FCE3D6', '#F1C2AB', '#482C1E', '#794C34'], ['#FCEBD3', '#F0D1A3', '#48371E', '#795D34'], ['#FBEECB', '#EDD796', '#483D1E', '#796734'],
+  ['#E3EDF4', '#C3D5E3', '#1E3748', '#345D79'], ['#FDEBD5', '#F3CC9E', '#48351E', '#795A34'], ['#F8E3E4', '#ECC3C6', '#481E20', '#793437'], ['#E2F1F0', '#BFDCDA', '#1E4846', '#347975'],
+  ['#FAF1D9', '#EADCAE', '#483D1E', '#796634'], ['#EFE6F4', '#D9C8E4', '#391E48', '#613479']
 ];
 
 // id, display name, section, note, search aliases (German words)
