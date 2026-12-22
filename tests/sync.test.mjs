@@ -67,7 +67,7 @@ async function onPlan(p) { await p.locator('nav button', { hasText: 'Plan' }).cl
 async function closeSheet(p) { await p.locator('.sheet [data-act="closesheet"]').click(); await onPlan(p); }
 async function startSharing(p) {
   await openSync(p);
-  await p.locator('[data-act="syncstart"]').click();
+  await p.locator('[data-act="syncstart"]').click(); if (await p.locator('[data-act="syncstartanyway"]').count()) await p.locator('[data-act="syncstartanyway"]').click();
   await p.waitForSelector('#synccode');
   return p.locator('#synccode').inputValue();
 }
@@ -238,7 +238,7 @@ for (const scheme of ['light', 'dark']) {
       await a.locator('[data-act="syncjoinform"]').click(); await check();
       if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/sync-join-${size.width}-${scheme}.png` });
       await a.locator('[data-act="syncback"]').click();
-      await a.locator('[data-act="syncstart"]').click(); await a.waitForSelector('#synccode'); await check();
+      await a.locator('[data-act="syncstart"]').click(); if (await a.locator('[data-act="syncstartanyway"]').count()) await a.locator('[data-act="syncstartanyway"]').click(); await a.waitForSelector('#synccode'); await check();
       if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/sync-invite-${size.width}-${scheme}.png` });
       await a.locator('[data-act="syncinvite"]').click(); await check();
       assert.deepEqual(a.errors, []);
