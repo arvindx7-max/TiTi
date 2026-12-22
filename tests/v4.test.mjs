@@ -286,7 +286,7 @@ test('v4 cancelling the scanner while reading releases everything', async (t) =>
 // ---- bill file upload: PDF with text, picture, PDF that is only a picture ----
 import { createRequire } from 'node:module';
 const req = createRequire(import.meta.url);
-const { PDFDocument, StandardFonts } = req(process.env.PDFLIB_PATH || '/opt/npm-tools/node_modules/pdf-lib');
+const { PDFDocument, StandardFonts } = req(process.env.PDFLIB_PATH || 'pdf-lib');
 const RECEIPT = ['TEST SHOP ONE', 'TESTALPHA 1,29 A', 'TESTBETA 2,49 B', 'SUMME EUR 3,78'];
 
 async function textPdf() {
