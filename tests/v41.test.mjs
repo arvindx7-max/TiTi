@@ -19,11 +19,12 @@ const V4 = () => ({ v: 1, secs: SECS, items: ITEMS, sel: {}, picked: {}, mode: {
   history: [Object.assign(TRIP(), { shop: 'Test Shop One', bill: { total: 5.07, lines: [{ till: 'TESTALPHA', qty: 2, price: 1.29, id: 'ta' }] } })] });
 const V3 = () => ({ v: 1, secs: SECS, items: ITEMS, sel: { tg: { q: 1, u: 'pc' } }, picked: {}, mode: { pizza: 'ready', burger: 'ready' }, mealAdded: {}, history: [TRIP()] });
 
-async function open(browser, seed, size = { width: 390, height: 844 }, scheme = 'light') {
+async function open(browser, seed, size = { width: 390, height: 844 }, scheme = 'light', pre = null) {
   const ctx = await browser.newContext({ viewport: size, colorScheme: scheme });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  if (pre) { await page.goto(server.url + 'sw.js'); await page.evaluate(pre); }
   await page.addInitScript((s) => {
     try { sessionStorage.setItem('titi-splash', '1'); if (s && !sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('titi-v1', JSON.stringify(s)); } } catch (e) { /* ignore */ }
   }, seed);
@@ -166,6 +167,7 @@ test('Protection block in Settings shows storage, safe copy and shared list', as
     await mirrorReady(p);
     await p.waitForFunction(() => window.__TITI.persistState() !== 'unknown', null, { timeout: 5000 });
     await settings(p);
+    await p.waitForFunction(() => /On/.test((document.querySelector('#prot-copy') || {}).textContent || ''), null, { timeout: 5000 });
     const t = await p.locator('main').textContent();
     assert.match(t, /Protection/);
     assert.match(t, /Storage kept by the phone/);
@@ -200,4 +202,106 @@ test('Start sharing on a copy with no trips warns first; a copy with trips does 
     await ctx.close();
   }
   await browser.close();
+});
+
+// ---- review fixes (Gemini review of v4.1) ----
+const FAKE_MORNING = () => {
+  const real = Date; const f = new real(); f.setHours(9, 0, 0, 0); const off = f.getTime() - real.now();
+  class D extends real { constructor(...a) { if (a.length) super(...a); else super(real.now() + off); } static now() { return real.now() + off; } }
+  window.Date = D;
+};
+
+test('Add past trip: today as the default date saves, even before noon', async () => {
+  const browser = await launch('chromium');
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.addInitScript(FAKE_MORNING);
+  const p = await ctx.newPage(); const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  await p.addInitScript((s) => { try { sessionStorage.setItem('titi-splash', '1'); if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('titi-v1', JSON.stringify(s)); } } catch (e) { /* ignore */ } }, V4());
+  await p.goto(server.url);
+  await settings(p); await p.locator('[data-act="openhist"]').click();
+  for (let k = 0; k < 2; k++) {
+    await p.locator('[data-act="addtrip"]').click();
+    await p.locator('#ptq').fill('gamma'); await p.locator('[data-act="ptadd"]').first().click();
+    await p.locator('[data-act="ptsave"]').click();
+    assert.equal(await p.locator('.sheet').count(), 0, 'trip ' + (k + 1) + ' saved with the default date');
+  }
+  const r = await p.evaluate(() => { const h = window.__TITI.state().history; return { n: h.length, ts: h.map((x) => x.ts), now: Date.now() }; });
+  assert.equal(r.n, 3);
+  assert.equal(new Set(r.ts).size, 3, 'every trip has its own time');
+  assert.ok(r.ts.every((t) => t <= r.now), 'no trip lies in the future');
+  assert.deepEqual(errors, []);
+  await ctx.close(); await browser.close();
+});
+
+test('Add past trip: a long new name fits at 390 px, controls are 44 px, a duplicate new name is added once', async () => {
+  const browser = await launch('chromium');
+  for (const scheme of SCHEMES) {
+    const { page: p, ctx, errors } = await open(browser, V4(), { width: 390, height: 844 }, scheme);
+    await settings(p); await p.locator('[data-act="openhist"]').click(); await p.locator('[data-act="addtrip"]').click();
+    for (let k = 0; k < 2; k++) { await p.locator('#ptq').fill('test extra item with a very long name that must wrap nicely'); await p.locator('[data-act="ptnew"]').click(); }
+    assert.equal(await p.locator('.ptline').count(), 1, 'the same new name is added once');
+    assert.ok(await noOverflow(p));
+    const vw = 390;
+    for (const a of ['ptdec', 'ptinc', 'ptdel']) { const b = await p.locator('.ptline [data-act="' + a + '"]').boundingBox(); assert.ok(b.width >= 44 && b.height >= 44, a + ' is 44 px'); assert.ok(b.x >= 0 && b.x + b.width <= vw, a + ' is inside the screen'); }
+    const inc = await p.locator('.ptline [data-act="ptinc"]').boundingBox(), del = await p.locator('.ptline [data-act="ptdel"]').boundingBox();
+    assert.ok(del.x - (inc.x + inc.width) >= 24, 'remove sits well apart from plus');
+    const nm = await p.locator('.ptline .nm').boundingBox(); assert.ok(nm.width >= 150, 'the name has room');
+    assert.equal(await p.locator('#ptq').getAttribute('maxlength'), '60');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  await browser.close();
+});
+
+test('Recovery also works when something was already ticked on the emptied copy, and keeps the tick', async () => {
+  const browser = await launch('chromium');
+  const { page: p, ctx, errors } = await open(browser, V4());
+  await mirrorReady(p);
+  await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('titi-v1')); s.history = []; s.sel = { tg: { q: 1, u: 'pc' } }; localStorage.setItem('titi-v1', JSON.stringify(s)); });
+  await p.reload();
+  await p.waitForFunction(() => window.__TITI.state().history.length === 1, null, { timeout: 5000 });
+  assert.deepEqual(await p.evaluate(() => Object.keys(window.__TITI.state().sel)), ['tg'], 'the ticked item stays');
+  assert.equal(await p.evaluate(() => window.__TITI.state().history[0].bill.total), 5.07);
+  assert.deepEqual(errors, []);
+  await ctx.close(); await browser.close();
+});
+
+test('Safe copy is kept when the database already exists without its store, also on the next launch', async () => {
+  const browser = await launch('chromium');
+  const { page: p, ctx, errors } = await open(browser, V4(), { width: 390, height: 844 }, 'light',
+    () => new Promise((res) => { const r = indexedDB.open('titi', 1); r.onsuccess = () => { r.result.close(); res(); }; }));
+  await mirrorReady(p);
+  await p.reload();
+  await mirrorReady(p);
+  await settings(p);
+  await p.waitForFunction(() => /On/.test((document.querySelector('#prot-copy') || {}).textContent || ''), null, { timeout: 5000 });
+  await p.evaluate(() => { localStorage.removeItem('titi-v1'); });
+  await p.reload();
+  await p.waitForFunction(() => window.__TITI.state().history.length === 1, null, { timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await ctx.close(); await browser.close();
+});
+
+test('A damaged note about the last backup file does not break Settings, and the date comes back after recovery', async () => {
+  const browser = await launch('chromium');
+  const { page: p, ctx, errors } = await open(browser, V4());
+  for (const bad of ['5', '[1]', '{"backup":"x"}', '{"backup":1e999}']) {
+    await p.evaluate((b) => localStorage.setItem('titi-meta', b), bad);
+    await p.reload(); await settings(p);
+    const t = await p.locator('main').textContent();
+    assert.match(t, /No backup file yet/, bad);
+    assert.doesNotMatch(t, /Invalid Date/);
+  }
+  await p.evaluate(() => localStorage.removeItem('titi-meta'));
+  await p.reload(); await mirrorReady(p);
+  await p.evaluate((st) => window.__TITI.setMeta('backup', st), Date.now() - 86400000);
+  for (let i = 0; i < 50 && !(await p.evaluate(() => window.__TITI.mirrorGet('meta').then((v) => !!v, () => false))); i++) await p.waitForTimeout(100);
+  await p.evaluate(() => { localStorage.removeItem('titi-v1'); localStorage.removeItem('titi-meta'); });
+  await p.reload();
+  await p.waitForFunction(() => window.__TITI.state().history.length === 1, null, { timeout: 5000 });
+  await settings(p);
+  await p.waitForFunction(() => /Last file made/.test(document.querySelector('main').textContent), null, { timeout: 5000 });
+  assert.deepEqual(errors, []);
+  await ctx.close(); await browser.close();
 });

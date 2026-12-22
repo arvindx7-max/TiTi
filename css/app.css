@@ -209,5 +209,9 @@ main>.alt,.hday .body .alt{display:block;margin-top:10px;width:100%;min-height:4
 .filebtn.busy{opacity:.6;cursor:default}.filebtn.busy input{cursor:default}
 main>.filebtn{display:flex;align-items:center;justify-content:center;text-align:center}
 .setrow.static{cursor:default}
-.ptline{display:flex;align-items:center;gap:8px;margin-top:8px}
+.ptline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.ptline .tx{flex:1 1 0;min-width:0}
+.ptctl{flex:1 0 100%;display:flex;align-items:center;gap:8px;padding-left:62px}
+.ptctl .gap{flex:1}
 .ptline .rbtn{flex:none;min-width:44px;min-height:44px;font-size:22px;line-height:1}
+.ptline .rbtn[aria-disabled=true]{opacity:.45}

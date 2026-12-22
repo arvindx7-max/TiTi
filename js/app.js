@@ -215,60 +215,71 @@
   function idb() {
     return new Promise(function (res, rej) {
       if (!window.indexedDB) { rej(new Error('none')); return; }
-      var r; try { r = indexedDB.open('titi', 1); } catch (e) { rej(e); return; }
+      var r; try { r = indexedDB.open('titi'); } catch (e) { rej(e); return; }
       r.onupgradeneeded = function () { if (!r.result.objectStoreNames.contains('state')) r.result.createObjectStore('state'); };
+      r.onblocked = function () { rej(new Error('blocked')); };
       r.onsuccess = function () {
         var db = r.result;
+        db.onversionchange = function () { db.close(); };
         if (db.objectStoreNames.contains('state')) { res(db); return; }
         // the database exists without its store (created by something else): add the store with a version bump
         var v = db.version + 1; db.close();
-        var r2 = indexedDB.open('titi', v);
-        r2.onupgradeneeded = function () { r2.result.createObjectStore('state'); };
-        r2.onsuccess = function () { res(r2.result); };
+        var r2; try { r2 = indexedDB.open('titi', v); } catch (e) { rej(e); return; }
+        r2.onupgradeneeded = function () { if (!r2.result.objectStoreNames.contains('state')) r2.result.createObjectStore('state'); };
+        r2.onblocked = function () { rej(new Error('blocked')); };
+        r2.onsuccess = function () { r2.result.onversionchange = function () { r2.result.close(); }; res(r2.result); };
         r2.onerror = function () { rej(r2.error || new Error('idb')); };
       };
       r.onerror = function () { rej(r.error || new Error('idb')); };
     });
   }
-  function mirrorPut(text) {
+  function mirrorPut(text, key) {
     return idb().then(function (db) {
       return new Promise(function (res, rej) {
-        var tx = db.transaction('state', 'readwrite'); tx.objectStore('state').put(text, 'main');
+        var tx; try { tx = db.transaction('state', 'readwrite'); tx.objectStore('state').put(text, key || 'main'); } catch (e) { db.close(); rej(e); return; }
         tx.oncomplete = function () { db.close(); res(); };
         tx.onerror = tx.onabort = function () { db.close(); rej(tx.error || new Error('idb')); };
       });
     });
   }
-  function mirrorGet() {
+  function mirrorGet(key) {
     return idb().then(function (db) {
       return new Promise(function (res, rej) {
-        var rq = db.transaction('state', 'readonly').objectStore('state').get('main');
+        var rq; try { rq = db.transaction('state', 'readonly').objectStore('state').get(key || 'main'); } catch (e) { db.close(); rej(e); return; }
         rq.onsuccess = function () { db.close(); res(rq.result || null); };
         rq.onerror = function () { db.close(); rej(rq.error || new Error('idb')); };
       });
     });
   }
+  function protRefresh() { if (U.tab === 'settings' && !U.sheet && !U.sub) render(); }
   function mirrorSoon() {
     clearTimeout(MIRROR.timer);
-    if (MIRROR.hold) return; // never overwrite the safe copy before the recovery check has read it
+    // never overwrite the safe copy with an empty state before the recovery check has read it
+    if (MIRROR.hold && !S.history.length) return;
     MIRROR.timer = setTimeout(function () {
-      mirrorPut(JSON.stringify(S)).then(function () { MIRROR.state = 'ok'; MIRROR.at = Date.now(); }, function () { MIRROR.state = 'off'; });
+      var was = MIRROR.state;
+      mirrorPut(JSON.stringify(S)).then(function () { MIRROR.state = 'ok'; MIRROR.at = Date.now(); if (was !== 'ok') protRefresh(); }, function () { MIRROR.state = 'off'; if (was !== 'off') protRefresh(); });
     }, 300);
   }
   function recoverFromMirror() {
     if (!NEEDREC) return;
     MIRROR.hold = true;
     var release = function () { if (MIRROR.hold) { MIRROR.hold = false; mirrorSoon(); } };
-    var guard = setTimeout(release, 4000);
     mirrorGet().then(function (text) {
-      clearTimeout(guard);
+      if (MIRROR.state === 'unknown') { MIRROR.state = 'ok'; protRefresh(); }
       if (!text) { release(); return; }
       var m; try { m = JSON.parse(text); } catch (e) { release(); return; }
       if (!m || !Array.isArray(m.secs) || !Array.isArray(m.items) || !Array.isArray(m.history) || !m.history.length) { release(); return; }
-      if (S.history.length || Object.keys(S.sel).length) { release(); return; } // the person already started using this copy
+      if (S.history.length || MIRROR.restored) { release(); return; } // trips already arrived (shared list or a backup file): keep them
+      var sel = S.sel, picked = S.picked, started = Object.keys(sel).length > 0;
       MIRROR.hold = false;
-      S = normalise(m); index(); save(true); U.sheet = null; say('Your trips were restored from the safe copy on this phone'); render();
-    }, function () { clearTimeout(guard); MIRROR.state = 'off'; release(); });
+      S = normalise(m);
+      if (started) { S.sel = sel; S.picked = picked; } // what the person already ticked on this copy stays on top
+      index(); save(); say('Your trips were restored from the safe copy on this phone'); render();
+      mirrorGet('meta').then(function (mt) {
+        try { var o = JSON.parse(mt || 'null'), cur = meta(); if (o && typeof o === 'object' && typeof o.backup === 'number' && typeof cur.backup !== 'number') { cur.backup = o.backup; localStorage.setItem('titi-meta', JSON.stringify(cur)); protRefresh(); } } catch (e) { /* ignore */ }
+      }, function () { /* ignore */ });
+    }, function () { MIRROR.state = 'off'; protRefresh(); /* the hold stays: nothing is written until this copy has trips of its own */ });
   }
   var PERSIST = 'unknown';
   function askPersist() {
@@ -278,8 +289,8 @@
       (navigator.storage.persisted ? navigator.storage.persisted() : Promise.resolve(false)).then(function (p) { return p ? true : navigator.storage.persist(); }).then(done, function () { PERSIST = 'no'; });
     } catch (e) { PERSIST = 'no'; }
   }
-  function meta() { try { return JSON.parse(localStorage.getItem('titi-meta') || '{}') || {}; } catch (e) { return {}; } }
-  function setMeta(k, v) { var m = meta(); m[k] = v; try { localStorage.setItem('titi-meta', JSON.stringify(m)); } catch (e) { /* ignore */ } }
+  function meta() { try { var m = JSON.parse(localStorage.getItem('titi-meta') || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch (e) { return {}; } }
+  function setMeta(k, v) { var m = meta(), t; m[k] = v; t = JSON.stringify(m); try { localStorage.setItem('titi-meta', t); } catch (e) { /* ignore */ } mirrorPut(t, 'meta').then(null, function () { /* the safe copy is optional */ }); }
   function index() { secBy = {}; itemBy = {}; S.secs.forEach(function (s) { secBy[s.id] = s; }); S.items.forEach(function (c) { itemBy[c.id] = c; }); }
   index();
   function uid(p) { return p + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
@@ -453,9 +464,9 @@
     h += '<button class="setrow" data-act="openun"><span class="ic">' + I.pencil + '</span><span class="tx"><b>Names I couldn\'t match</b><small>' + (un ? un + (un === 1 ? ' name' : ' names') + ' without a picture' : 'Nothing waiting') + '</small></span><span class="ch">' + I.right + '</span></button>';
     h += '<div class="setsec">Protection</div>' +
       '<div class="setrow static" id="prot-store"><span class="ic">' + I.shield + '</span><span class="tx"><b>Storage kept by the phone</b><small>' + (PERSIST === 'yes' ? 'Yes · iOS will not clear TiTi\u2019s data on its own' : PERSIST === 'no' ? 'Not confirmed by this phone · use the shared list or a backup file' : 'Checking…') + '</small></span></div>' +
-      '<div class="setrow static" id="prot-copy"><span class="ic">' + I.shield + '</span><span class="tx"><b>Safe copy on this phone</b><small>' + (MIRROR.state === 'off' ? 'Not available in this browser' : 'On · a second copy inside this phone, restored automatically') + '</small></span></div>';
+      '<div class="setrow static" id="prot-copy"><span class="ic">' + I.shield + '</span><span class="tx"><b>Safe copy on this phone</b><small>' + (MIRROR.state === 'off' ? 'Not available here, or the phone is full' : MIRROR.state === 'ok' ? 'On · a second copy inside this phone, restored automatically' : 'Checking…') + '</small></span></div>';
     if (SYNC && SYNC.configured()) h += '<div class="setrow static" id="prot-shared"><span class="ic">' + I.sync + '</span><span class="tx"><b>Shared list</b><small>' + (SYNC.on() ? esc(syncLabel()) + ' · a new phone gets everything back with the pairing code' : 'Not set up · turn on Sync below, so a new phone can get everything back') + '</small></span></div>';
-    var lb = meta().backup;
+    var lb = meta().backup; lb = typeof lb === 'number' && isFinite(lb) && !isNaN(new Date(lb).getTime()) ? lb : 0;
     h += '<div class="setsec">Backup</div><button class="setrow" data-act="openbackup"><span class="ic">' + I.hist + '</span><span class="tx"><b>Backup and restore</b><small>' + (lb ? 'Last file made ' + esc(new Date(lb).toLocaleDateString('en-GB', DAYF)) : 'No backup file yet') + ' · locked with a passphrase</small></span><span class="ch">' + I.right + '</span></button>';
     if (SYNC && SYNC.configured()) {
       var on = SYNC.on(), sub = on ? syncLabel() : 'Not shared yet';
@@ -494,9 +505,9 @@
     }
     if (sh.step === 'fresh' && !on) {
       return h + '<p class="syncp"><b>This copy has no trips yet.</b> If you already use TiTi on another phone or another Home Screen icon, join its shared list instead. Starting here makes a new, empty shared list.</p>' + msg +
-        '<button class="primary" data-act="syncjoinform">Join a shared list</button>' +
-        '<button class="alt" data-act="syncstartanyway"' + b + '>Start a new shared list anyway</button>' +
-        '<button class="alt" data-act="syncback">Back</button></div>';
+        '<button class="primary" data-act="syncjoinform"' + b + '>Join a shared list</button>' +
+        '<button class="alt" data-act="syncstartanyway"' + b + '>' + (sh.busy ? 'Setting up…' : 'Start a new shared list anyway') + '</button>' +
+        '<button class="alt" data-act="syncback"' + b + '>Back</button></div>';
     }
     if (!on) {
       return h + '<p class="syncp">Keep one list on two phones. Your list is locked on this phone before it is sent, so the server only stores scrambled data. The pairing code is the key: share it only in a private chat.</p>' +
@@ -573,10 +584,12 @@
     if (keepQ) { var q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }
   }
 
+  function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function ptStep(u) { return u === 'g' ? 100 : (u === 'kg' || u === 'L') ? 0.5 : 1; }
   function startShare(sh) {
+    if (sh.busy) return;
     sh.busy = true; sh.msg = '';
-    SYNC.start().then(function () { sh.busy = false; sh.step = 'invite'; render(); }, function (e) { sh.busy = false; sh.msg = e.message; render(); });
+    SYNC.start().then(function () { sh.busy = false; if (U.sheet !== sh) { render(); return; } sh.step = 'invite'; render(); }, function (e) { sh.busy = false; sh.msg = e.message; render(); });
   }
   function viewPastTrip(sh) {
     var q = norm(sh.pq || ''), res = q ? S.items.filter(function (c) { return matches(c, sh.pq) && !sh.lines.some(function (l) { return l.id === c.id; }); }).slice(0, 8) : [];
@@ -585,11 +598,12 @@
       '<label class="fld">Date of the trip<input id="ptdate" type="date" value="' + esc(sh.date) + '"></label>' +
       '<div class="lbl"><span>Items bought</span><span>' + (sh.lines.length ? countWord(sh.lines.length) : 'none yet') + '</span></div>';
     sh.lines.forEach(function (l, k) {
+      var low = Math.round((l.q - ptStep(l.u)) * 10) / 10 <= 0;
       h += '<div class="srow ptline">' + pic(l.pic) + '<span class="tx"><span class="nm">' + esc(l.name) + '</span><span class="de" style="display:block">' + esc(fmtQty(l.q, l.u)) + '</span></span>' +
-        '<button class="rbtn" data-act="ptdec" data-k="' + k + '" aria-label="Less ' + esc(l.name) + '">−</button><button class="rbtn" data-act="ptinc" data-k="' + k + '" aria-label="More ' + esc(l.name) + '">+</button>' +
-        '<button class="rbtn" data-act="ptdel" data-k="' + k + '" aria-label="Remove ' + esc(l.name) + '">' + I.clear + '</button></div>';
+        '<span class="ptctl"><button class="rbtn" data-act="ptdec" data-k="' + k + '" aria-label="Less ' + esc(l.name) + '"' + (low ? ' aria-disabled="true"' : '') + '>−</button><button class="rbtn" data-act="ptinc" data-k="' + k + '" aria-label="More ' + esc(l.name) + '">+</button>' +
+        '<span class="gap"></span><button class="rbtn" data-act="ptdel" data-k="' + k + '" aria-label="Remove ' + esc(l.name) + '">' + I.clear + '</button></span></div>';
     });
-    h += '<label class="fld">Add an item<input id="ptq" type="search" value="' + esc(sh.pq || '') + '" placeholder="Search your items…" autocomplete="off" autocapitalize="off"></label>' +
+    h += '<label class="fld">Add an item<input id="ptq" type="search" maxlength="60" value="' + esc(sh.pq || '') + '" placeholder="Search your items…" autocomplete="off" autocapitalize="off"></label>' +
       '<div class="list" id="ptres" style="margin-top:10px">' + ptResults(sh, res, exact) + '</div>' +
       (sh.msg ? '<p class="syncmsg" role="alert">' + esc(sh.msg) + '</p>' : '') +
       '<p class="syncp">Pick items from the list or type a new name. The trip joins History like any other trip; you can add its bill afterwards.</p>' +
@@ -906,19 +920,22 @@
       startShare(sh);
     },
     syncstartanyway: function () { var sh = U.sheet; sh.newok = true; startShare(sh); },
-    addtrip: function () { var d = new Date(); U.sheet = { kind: 'pasttrip', date: d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2), lines: [], pq: '', msg: '' }; },
+    addtrip: function () { U.sheet = { kind: 'pasttrip', date: ymd(new Date()), lines: [], pq: '', msg: '' }; },
     ptadd: function (t) { var c = itemBy[t.dataset.id], sh = U.sheet; if (!c || sh.lines.some(function (l) { return l.id === c.id; })) return; var d = smartDefault(c); sh.lines.push({ id: c.id, name: c.name, pic: picOfItem(c), q: d.q, u: d.u }); sh.pq = ''; sh.msg = ''; },
-    ptnew: function () { var sh = U.sheet, nm = titleCase(sh.pq.trim()); if (!nm) return; sh.lines.push({ id: '', name: nm, pic: autoPic(nm) || 'generic-basket', q: 1, u: 'pc' }); sh.pq = ''; sh.msg = ''; },
-    ptinc: function (t) { var l = U.sheet.lines[+t.dataset.k]; l.q = Math.round((l.q + ptStep(l.u)) * 10) / 10; },
-    ptdec: function (t) { var l = U.sheet.lines[+t.dataset.k], n = Math.round((l.q - ptStep(l.u)) * 10) / 10; if (n > 0) l.q = n; },
+    ptnew: function () { var sh = U.sheet, nm = titleCase(sh.pq.trim()); if (!nm || sh.lines.some(function (l) { return norm(l.name) === norm(nm); })) { if (nm) { sh.pq = ''; sh.msg = ''; } return; } sh.lines.push({ id: '', name: nm, pic: autoPic(nm) || 'generic-basket', q: 1, u: 'pc' }); sh.pq = ''; sh.msg = ''; },
+    ptinc: function (t) { var l = U.sheet.lines[+t.dataset.k]; if (!l) return; l.q = Math.round((l.q + ptStep(l.u)) * 10) / 10; },
+    ptdec: function (t) { var l = U.sheet.lines[+t.dataset.k]; if (!l) return; var n = Math.round((l.q - ptStep(l.u)) * 10) / 10; if (n > 0) l.q = n; },
     ptdel: function (t) { U.sheet.lines.splice(+t.dataset.k, 1); },
     ptsave: function () {
-      var sh = U.sheet, m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sh.date || '');
+      var sh = U.sheet, de = document.getElementById('ptdate'); if (de && de.value) sh.date = de.value;
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sh.date || '');
       if (!m) { sh.msg = 'Choose the date of the trip.'; return; }
       if (!sh.lines.length) { sh.msg = 'Add at least one item.'; return; }
-      var ts = new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0).getTime();
-      if (!(ts > 0) || ts > Date.now()) { sh.msg = 'The trip date cannot be in the future.'; return; }
-      while (S.history.some(function (h) { return h.ts === ts; })) ts += 1000;
+      var day = new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0), now = Date.now();
+      if (day.getFullYear() !== +m[1] || day.getMonth() !== +m[2] - 1 || day.getDate() !== +m[3]) { sh.msg = 'Choose a real date.'; return; }
+      if (sh.date > ymd(new Date(now))) { sh.msg = 'The trip date cannot be in the future.'; return; }
+      var ts = Math.min(day.getTime(), now); // today before noon is saved as now, never in the future
+      while (S.history.some(function (h) { return h.ts === ts; })) ts -= 1000;
       S.history.push({ ts: ts, items: sh.lines.map(function (l) { return [l.name, l.q, l.pic, l.u, l.id]; }) });
       S.history.sort(function (a, b) { return b.ts - a.ts; });
       save(); U.sheet = null; U.openDay = -1; say('Trip added to History');
@@ -983,7 +1000,7 @@
       openBackup(bk.text, bk.rpass).then(function (s) {
         if (U.backup !== bk) return;
         try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { bk.busy = false; bk.confirm = false; bk.msg = 'This phone could not store the backup. Nothing was changed.'; render(); return; }
-        S = load(); index(); U.backup = null; U.sheet = null; U.bill = null; U.sub = null; save(); say('Backup restored'); render();
+        S = load(); MIRROR.restored = true; if (MIRROR.hold && S.history.length) { MIRROR.hold = false; } index(); U.backup = null; U.sheet = null; U.bill = null; U.sub = null; save(); say('Backup restored'); render();
       }, function (e) { if (U.backup !== bk) return; bk.busy = false; bk.confirm = false; bk.msg = e.message; render(); });
     },
     openun: function () { U.sheet = { kind: 'unmatched', confirm: false }; },
@@ -1129,8 +1146,8 @@
   }
   splash();
   render();
-  if (SYNC) SYNC.boot();
   askPersist(); recoverFromMirror(); mirrorSoon();
+  if (SYNC) SYNC.boot();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
-  window.__TITI = { version: VERSION, mirrorGet: mirrorGet, persistState: function () { return PERSIST; }, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec, records: toRecords, apply: applyMany };
+  window.__TITI = { version: VERSION, mirrorGet: mirrorGet, setMeta: setMeta, persistState: function () { return PERSIST; }, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec, records: toRecords, apply: applyMany };
 })();
