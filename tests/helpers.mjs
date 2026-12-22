@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 let pw;
-try { pw = require('playwright'); } catch { pw = require(process.env.PLAYWRIGHT_PATH || '/opt/npm-tools/node_modules/playwright'); }
+try { pw = require('playwright'); } catch { if (!process.env.PLAYWRIGHT_PATH) throw new Error('playwright not found: run npm install or set PLAYWRIGHT_PATH'); pw = require(process.env.PLAYWRIGHT_PATH); }
 export const { chromium, webkit } = pw;
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.mjs': 'text/javascript' };
