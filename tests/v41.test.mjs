@@ -143,7 +143,7 @@ test('Saved v3 and v4 data load into v4.1 without losing anything', async () => 
     assert.deepEqual(s.sel.tg, { q: 1, u: 'pc' });
     assert.deepEqual(s.learn, {});
     assert.equal(s.pref.de, true);
-    assert.equal(await p.evaluate(() => window.__TITI.version), 'v4.1');
+    assert.equal(await p.evaluate(() => window.__TITI.version), 'v4.2');
     await p.locator('[data-act="tab"][data-tab="shop"]').click();
     assert.match(await p.locator('main').textContent(), /Test Item Gamma/);
     await ctx.close(); assert.deepEqual(errors, []);
@@ -152,7 +152,7 @@ test('Saved v3 and v4 data load into v4.1 without losing anything', async () => 
     const { page: p, ctx, errors } = await open(browser, V4());
     await settings(p);
     assert.match(await p.locator('[data-act="openspend"]').textContent(), /1 bill/);
-    assert.match(await p.locator('main').textContent(), /version v4\.1/);
+    assert.match(await p.locator('main').textContent(), /version v4\.2/);
     await p.locator('[data-act="openhist"]').click(); await p.locator('[data-act="day"]').first().click();
     assert.match(await p.locator('.hday .body').textContent(), /5[.,]07/);
     await ctx.close(); assert.deepEqual(errors, []);
@@ -304,4 +304,32 @@ test('A damaged note about the last backup file does not break Settings, and the
   await p.waitForFunction(() => /Last file made/.test(document.querySelector('main').textContent), null, { timeout: 5000 });
   assert.deepEqual(errors, []);
   await ctx.close(); await browser.close();
+});
+
+test('Add past trip: the unit of every line can be changed (pack), the date box fits the sheet', async () => {
+  const browser = await launch('chromium');
+  for (const size of SIZES) for (const scheme of SCHEMES) {
+    const { page: p, ctx, errors } = await open(browser, V4(), size, scheme);
+    await settings(p); await p.locator('[data-act="openhist"]').click(); await p.locator('[data-act="addtrip"]').click();
+    await p.locator('#ptq').fill('alpha'); await p.locator('[data-act="ptadd"]').first().click();
+    await p.locator('#ptq').fill('test extra item'); await p.locator('[data-act="ptnew"]').click();
+    const chips = p.locator('.ptline').first().locator('[data-act="ptunit"]');
+    assert.equal(await chips.count(), 5);
+    for (const c of await chips.all()) { const b = await c.boundingBox(); assert.ok(b.height >= 44, 'unit chip is 44 px high'); }
+    await p.locator('.ptline').nth(0).locator('[data-act="ptunit"][data-u="pack"]').click();
+    await p.locator('.ptline').nth(1).locator('[data-act="ptunit"][data-u="g"]').click();
+    await p.locator('.ptline').nth(1).locator('[data-act="ptinc"]').click();
+    assert.equal(await p.locator('.ptline').nth(0).locator('[aria-pressed="true"]').textContent(), 'Packs');
+    assert.match(await p.locator('.ptline').nth(0).locator('.de').textContent(), /1 pack/i);
+    const dateBox = await p.locator('#ptdate').boundingBox(), sheet = await p.locator('.sheet').boundingBox();
+    assert.ok(dateBox.x >= sheet.x && dateBox.x + dateBox.width <= sheet.x + sheet.width + 1, 'date box inside the sheet');
+    for (const c of await p.locator('.ptline [data-act="ptunit"]').all()) { const b = await c.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= size.width, 'chip inside the screen'); }
+    await p.locator('[data-act="ptsave"]').click();
+    const t = await p.evaluate(() => window.__TITI.state().history[0].items.map((x) => [x[0], x[1], x[3]]));
+    assert.deepEqual(t.find((x) => x[0] === 'Test Item Alpha').slice(2), ['pack']);
+    assert.deepEqual(t.find((x) => x[0] === 'Test Extra Item').slice(1), [600, 'g']);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  await browser.close();
 });
