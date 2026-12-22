@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v4.1';
+  var VERSION = 'v4.2';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -601,7 +601,8 @@
       var low = Math.round((l.q - ptStep(l.u)) * 10) / 10 <= 0;
       h += '<div class="srow ptline">' + pic(l.pic) + '<span class="tx"><span class="nm">' + esc(l.name) + '</span><span class="de" style="display:block">' + esc(fmtQty(l.q, l.u)) + '</span></span>' +
         '<span class="ptctl"><button class="rbtn" data-act="ptdec" data-k="' + k + '" aria-label="Less ' + esc(l.name) + '"' + (low ? ' aria-disabled="true"' : '') + '>−</button><button class="rbtn" data-act="ptinc" data-k="' + k + '" aria-label="More ' + esc(l.name) + '">+</button>' +
-        '<span class="gap"></span><button class="rbtn" data-act="ptdel" data-k="' + k + '" aria-label="Remove ' + esc(l.name) + '">' + I.clear + '</button></span></div>';
+        '<span class="gap"></span><button class="rbtn" data-act="ptdel" data-k="' + k + '" aria-label="Remove ' + esc(l.name) + '">' + I.clear + '</button></span>' +
+        '<span class="chips ptunits" role="group" aria-label="Sold as: ' + esc(l.name) + '">' + ALL_UNITS.map(function (u) { return '<button data-act="ptunit" data-k="' + k + '" data-u="' + u + '" aria-pressed="' + (l.u === u) + '">' + UNIT_NAME[u] + '</button>'; }).join('') + '</span></div>';
     });
     h += '<label class="fld">Add an item<input id="ptq" type="search" maxlength="60" value="' + esc(sh.pq || '') + '" placeholder="Search your items…" autocomplete="off" autocapitalize="off"></label>' +
       '<div class="list" id="ptres" style="margin-top:10px">' + ptResults(sh, res, exact) + '</div>' +
@@ -925,6 +926,7 @@
     ptnew: function () { var sh = U.sheet, nm = titleCase(sh.pq.trim()); if (!nm || sh.lines.some(function (l) { return norm(l.name) === norm(nm); })) { if (nm) { sh.pq = ''; sh.msg = ''; } return; } sh.lines.push({ id: '', name: nm, pic: autoPic(nm) || 'generic-basket', q: 1, u: 'pc' }); sh.pq = ''; sh.msg = ''; },
     ptinc: function (t) { var l = U.sheet.lines[+t.dataset.k]; if (!l) return; l.q = Math.round((l.q + ptStep(l.u)) * 10) / 10; },
     ptdec: function (t) { var l = U.sheet.lines[+t.dataset.k]; if (!l) return; var n = Math.round((l.q - ptStep(l.u)) * 10) / 10; if (n > 0) l.q = n; },
+    ptunit: function (t) { var l = U.sheet.lines[+t.dataset.k], u = t.dataset.u; if (!l || ALL_UNITS.indexOf(u) === -1 || l.u === u) return; l.u = u; l.q = FIRST[u]; },
     ptdel: function (t) { U.sheet.lines.splice(+t.dataset.k, 1); },
     ptsave: function () {
       var sh = U.sheet, de = document.getElementById('ptdate'); if (de && de.value) sh.date = de.value;

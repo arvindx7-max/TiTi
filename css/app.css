@@ -215,3 +215,7 @@ main>.filebtn{display:flex;align-items:center;justify-content:center;text-align:
 .ptctl .gap{flex:1}
 .ptline .rbtn{flex:none;min-width:44px;min-height:44px;font-size:22px;line-height:1}
 .ptline .rbtn[aria-disabled=true]{opacity:.45}
+
+.ptunits{flex:1 0 100%;margin-top:0}
+.fld input[type=date]{display:block;min-width:0;max-width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none;text-align:left}
+.fld input[type=date]::-webkit-date-and-time-value{text-align:left}
