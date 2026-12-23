@@ -35,7 +35,16 @@
   }
   function hasLetters(s) { return /[a-zäöüß]{2}/i.test(s); }
 
-  // Reads the whole text. Returns { lines, total, sum, ok }.
+  // The first real date printed on the bill (dd.mm.yyyy or dd.mm.yy) as yyyy-mm-dd, or ''.
+  function dateOf(text) {
+    var re = /(^|[^\d.])(\d{2})\.(\d{2})\.(20\d{2}|\d{2})(?![\d.])/g, m;
+    while ((m = re.exec(String(text || '')))) {
+      var y = m[4].length === 2 ? 2000 + +m[4] : +m[4], d = new Date(y, +m[3] - 1, +m[2]);
+      if (d.getFullYear() === y && d.getMonth() === +m[3] - 1 && d.getDate() === +m[2]) return y + '-' + m[3] + '-' + m[2];
+    }
+    return '';
+  }
+  // Reads the whole text. Returns { lines, total, sum, ok, date }.
   function parseBill(text) {
     var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
     var lines = [], total = null, pending = null, names = [], prices = [], i;
@@ -75,7 +84,7 @@
       names.forEach(function (nm, k) { addItem(nm, 1, 'pc', prices[k], prices[k]); });
     }
     var sum = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
-    return { lines: lines, total: total, sum: sum, ok: total != null && Math.abs(sum - total) <= 0.01 };
+    return { lines: lines, total: total, sum: sum, ok: total != null && Math.abs(sum - total) <= 0.01, date: dateOf(text) };
   }
 
   // ---------- linking a till name to an item ----------

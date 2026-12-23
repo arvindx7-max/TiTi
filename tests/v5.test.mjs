@@ -78,3 +78,41 @@ test('v5 every till word belongs to an item in the built-in list', async (t) => 
   const bad = await page.evaluate(() => { const ids = window.__TITI.state().items.map((i) => i.id); return Object.keys(TILL).filter((k) => !ids.includes(k)); });
   assert.deepEqual(bad, []);
 });
+
+test('v5 a trip can be made straight from a bill, without a list beforehand', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  for (const [size, scheme, seed] of [[{ width: 390, height: 844 }, 'light', SEED], [{ width: 1470, height: 900 }, 'dark', { ...SEED, history: [] }]]) {
+    const ctx = await browser.newContext({ viewport: size, colorScheme: scheme });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.addInitScript((s) => { sessionStorage.setItem('titi-splash', '1'); if (!localStorage.getItem('titi-v1')) localStorage.setItem('titi-v1', JSON.stringify(s)); }, seed);
+    await page.goto(server.url);
+    await page.locator('[data-act="tab"][data-tab="settings"]').click();
+    await page.locator('[data-act="openhist"]').click();
+    await page.locator('[data-act="billtrip"]').click();
+    await page.fill('#billtext', ['TEST SHOP ONE', 'TESTALPHA 1,29 A', 'TESTALPHA 1,29 A', 'SUMME EUR 2,58'].join('\n'));
+    await page.locator('[data-act="readbill"]').click();
+    const today = await page.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+    assert.equal(await page.inputValue('#billdate'), today);
+    assert.ok(await fits(page));
+    await page.locator('[data-act="savebill"]').click();
+    const body = await page.locator('.hday .body').innerText();
+    assert.match(body, /on the bill/i);
+    assert.ok(!/not bought|bought as planned|extra, not planned/i.test(body));
+    const trip = await page.evaluate(() => window.__TITI.state().history[0]);
+    assert.equal(trip.unplanned, true);
+    assert.deepEqual(trip.items.map((x) => [x[0], x[1], x[3], x[4]]), [['Test Item Alpha', 2, 'pc', 'ta']]);
+    assert.equal(await page.evaluate(() => window.__TITI.state().history.length), seed.history.length + 1);
+    // correcting the trip keeps its items in step with the bill
+    await page.locator('[data-act="editbill"]').click();
+    await page.locator('.brow', { hasText: 'TESTALPHA' }).first().click();
+    await page.fill('#pickq', 'Gamma');
+    await page.locator('.sheet [data-act="setline"][data-id="tg"]').click();
+    await page.locator('[data-act="savebill"]').click();
+    assert.deepEqual(await page.evaluate(() => window.__TITI.state().history[0].items.map((x) => [x[4], x[1]])), [['tg', 2]]);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
