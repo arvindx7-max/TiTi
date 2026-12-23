@@ -96,3 +96,10 @@ test('a word shortened with a dot matches the longer word', () => {
   assert.equal(B.matchName('TEST. WEISS', c).id, 'x');
   assert.equal(B.matchName('TEST', c).id, null);
 });
+
+test('the date printed on the bill is read, other numbers are not', () => {
+  const d = new Date(), two = (n) => String(n).padStart(2, '0');
+  const printed = two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.' + d.getFullYear();
+  assert.equal(B.parseBill('TEST SHOP ONE\n' + printed + '\nTESTALPHA 1,29 A').date, d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()));
+  assert.equal(B.parseBill('TESTALPHA 1,29 A\n99.99.99').date, '');
+});
