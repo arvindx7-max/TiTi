@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v5.1';
+  var VERSION = 'v5.2';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -440,13 +440,14 @@
   var DAYF = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
   function h_sub(d) { return d.bill || d.shop ? tripSub(d) : ''; }
   function viewHistory() {
-    var h = viewPageHead('History').replace('data-act="back"', 'data-act="settingsback"').replace('<span class="spacer"></span>', '<div class="pair"><button class="rbtn" data-act="addtrip" aria-label="Add past trip">' + I.plus + '</button></div>') + '<main>';
+    var h = viewPageHead('History').replace('data-act="back"', 'data-act="settingsback"').replace('<span class="spacer"></span>', '<div class="pair">' + (S.history.length ? '<button class="rbtn" data-act="histedit" aria-label="Edit trips" aria-pressed="' + !!U.histEdit + '">' + I.pencil + '</button>' : '') + '<button class="rbtn" data-act="addtrip" aria-label="Add past trip">' + I.plus + '</button></div>') + '<main>';
     h += '<button class="primary alt2 frombill" data-act="billtrip">Add trip from a bill</button>';
     if (!S.history.length) h += '<div class="empty">' + pic('generic-bag') + 'No trips yet. When you tap Mark as Shopped, the trip is saved here by date.</div>';
     S.history.forEach(function (d, i) {
       var dt = new Date(d.ts), open = U.openDay === i;
       h += '<div class="hday"><button data-act="day" data-i="' + i + '" aria-expanded="' + open + '"><span class="badge"><span class="m">' + esc(dt.toLocaleDateString('en-GB', { month: 'short' })) + '</span><span class="dd">' + dt.getDate() + '</span></span><span class="tx"><span class="dt">' + esc(dt.toLocaleDateString('en-GB', DAYF)) + '</span>' + (h_sub(d) ? '<span class="tsub">' + h_sub(d) + '</span>' : '') + '<span class="strip">' + d.items.slice(0, 6).map(function (x) { return pic(x[2]); }).join('') + '</span></span>' + I.chev + '</button>';
       if (open) h += '<div class="body">' + (d.bill ? viewBillDay(d, i) : esc(d.items.map(function (x) { return x[0] + ' ' + fmtQty(x[1], x[3]); }).join(' · ')) + '<button class="primary alt2" data-act="addbill" data-i="' + i + '">Add bill</button>') + '<button class="primary" data-act="again" data-i="' + i + '">Buy again</button></div>';
+      if (U.histEdit) h += '<div class="hdel"><button class="del' + (U.delTrip === d.ts ? ' arm' : '') + '" data-act="deltrip" data-ts="' + (Number(d.ts) || 0) + '">' + (U.delTrip === d.ts ? 'Tap again to delete the trip of ' + esc(dt.toLocaleDateString('en-GB', DAYF)) + (d.bill ? ' and its bill' : '') : 'Delete this trip') + '</button></div>';
       h += '</div>';
     });
     return h + '</main>';
@@ -540,6 +541,7 @@
     if (sh.kind === 'pasttrip') return viewPastTrip(sh);
     if (sh.kind === 'line' && U.bill) return viewLineSheet(sh);
     if (sh.kind === 'find' && U.bill) return viewFindSheet(sh);
+    if (sh.kind === 'addline' && U.bill) return viewAddLine(sh);
     if (sh.kind === 'price') return priceSheet(sh);
     if (sh.kind === 'backup') return viewBackup(sh);
     if (sh.kind === 'unmatched') {
@@ -581,7 +583,11 @@
       var badge = t[0] === 'shop' && left ? '<b class="navbadge">' + (left > 99 ? '99+' : left) + '</b>' : '';
       return '<button data-act="tab" data-tab="' + t[0] + '"' + (U.tab === t[0] ? ' aria-current="page"' : '') + (badge ? ' aria-label="Shop, ' + left + ' to buy"' : '') + '><span class="ico">' + I[t[2]] + badge + '</span><span>' + t[1] + '</span><i></i></button>';
     }).join('') + '</nav>';
+    // the same screen drawn again (a background refresh, a tap inside it) keeps its place instead of jumping to the top
+    var view = [U.tab, U.sub, U.section, U.bill && U.bill.step, !!U.query].join('|'), old = app.querySelector('main'), keep = old && view === U.view ? old.scrollTop : 0;
+    U.view = view;
     app.innerHTML = body + nav + (U.flash ? '<div class="flash" role="status">' + esc(U.flash) + '</div>' : '') + viewSheet();
+    if (keep) { var mm = app.querySelector('main'); if (mm) mm.scrollTop = keep; }
     if (U.focusP) { U.focusP = false; var pi = document.getElementById('psearch'); if (pi) pi.focus(); }
     if (keepQ) { var q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }
   }
@@ -669,7 +675,7 @@
       if (d) w.push(d);
       cleanWords(c.alias).split(' ').forEach(function (x) { if (x) w.push(x); });
       (TILL[c.id] || '').split(' ').forEach(function (x) { if (x) w.push(cleanWords(x)); });
-      return { id: c.id, words: w.filter(Boolean) };
+      return { id: c.id, words: w.filter(Boolean), not: NOT_TILL[c.id] };
     });
   }
   var BU = { pc: ['pc', 1], pack: ['pc', 1], kg: ['kg', 1], g: ['kg', 0.001], L: ['L', 1] };
@@ -716,12 +722,13 @@
     var b = U.bill, r = BILL.parseBill(b.text || ''), cands = candidates(), planned = plannedIds(S.history[b.i]);
     if (!r.lines.length) { b.msg = 'No bill lines found. Try the scan again with more light, or paste the text.'; return; }
     b.lines = r.lines.map(function (l) { return billLine(l, cands, planned); });
-    b.total = r.total; b.sum = r.sum; b.ok = r.ok; b.step = 'check'; b.msg = ''; b.warned = false;
+    b.total = r.total; b.sum = r.sum; b.ok = r.ok; b.step = 'check'; b.msg = ''; b.warned = false; b.typed = false; b.leave = ''; b.touched = false;
     if (b.fresh) b.date = r.date && r.date <= ymd(new Date()) ? r.date : ymd(new Date());
   }
   function recheckBill() { var b = U.bill; b.sum = Math.round(b.lines.reduce(function (a, x) { return a + (x.skip ? 0 : x.price); }, 0) * 100) / 100; b.ok = b.total != null && Math.abs(b.sum - b.total) <= 0.01; }
   // Links a bill line to an item; other lines with the same till name follow unless the user set them.
   function setLine(k, id) {
+    U.bill.touched = true;
     var b = U.bill, first = b.lines[k], key = BILL.keyOf(first.till);
     b.lines.forEach(function (l) {
       if (l !== first && (l.user || l.skip || l.kind !== 'item' || !key || BILL.keyOf(l.till) !== key)) return;
@@ -753,6 +760,7 @@
       }
       lines.push(o);
     });
+    if (!lines.length) { say('Add at least one line.'); return; }
     var total = b.total != null ? b.total : b.sum;
     h.bill = { total: total, lines: lines, at: Date.now() };
     if (h.unplanned) {
@@ -812,11 +820,12 @@
       hd += '<label class="alt filebtn' + (b.busy ? ' busy' : '') + '">' + (b.busy ? 'Reading the file…' : 'Choose a PDF or picture') + '<input id="billfile" type="file" accept="application/pdf,image/*"' + (b.busy ? ' disabled' : '') + '></label><p class="syncp">A bill PDF from your email works best. The file is read on this phone and is not stored.</p>';
       hd += '<div class="lbl"><span>Or paste the bill text</span></div><textarea id="billtext" class="unlist" rows="6" placeholder="Paste the bill text here" autocomplete="off" autocapitalize="off" spellcheck="false">' + esc(b.text || '') + '</textarea>';
       if (b.msg) hd += '<p class="syncmsg" role="alert">' + esc(b.msg) + '</p>';
-      return hd + '<button class="alt" data-act="readbill"' + (b.busy ? ' disabled' : '') + ' style="width:100%;display:block">Read pasted text</button></main>';
+      return hd + '<button class="alt" data-act="readbill"' + (b.busy ? ' disabled' : '') + ' style="width:100%;display:block">Read pasted text</button><button class="alt" data-act="typebill"' + (b.busy ? ' disabled' : '') + ' style="width:100%;display:block">Type the lines yourself</button></main>';
     }
     var chk = b.lines.filter(lineNeedsCheck), good = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip && !lineNeedsCheck(l); }), oth = b.lines.filter(function (l) { return l.kind !== 'item'; });
-    hd += '<div class="bsum"><b>' + (b.total != null ? esc(eur(b.total)) : 'No total found') + '</b>' + (b.ok ? ' · lines add up' : b.total != null ? ' · lines add up to ' + esc(eur(b.sum)) + ', check them' : '') + '</div>';
+    hd += '<div class="bsum">' + billSum(b) + '</div>';
     if (b.fresh) hd += '<label class="fld">Date of the trip<input id="billdate" type="date" value="' + esc(b.date) + '"></label>';
+    if (!b.ok || b.typed) hd += '<label class="fld">Total on the bill (EUR)<input id="billtotal" inputmode="decimal" value="' + esc(b.total != null ? String(b.total).replace('.', ',') : '') + '"></label>';
     function lrow(l) {
       var k = b.lines.indexOf(l), c = l.id ? itemBy[l.id] : null, to = l.isNew ? 'New item: ' + l.newName : c ? c.name : 'Choose item';
       return '<button class="brow" data-act="pickline" data-k="' + k + '">' + pic(c ? picOfItem(c) : 'generic-bag') + '<span class="tx"><span class="nm">' + esc(l.till) + '</span><small>→ ' + esc(to) + ' · ' + esc(l.qty != null ? fmtQty(l.qty, l.unit) : '') + '</small></span><b>' + esc(eur(l.price)) + '</b></button>';
@@ -827,8 +836,10 @@
     if (miss.length) hd += '<div class="secl">On your list, not found yet (' + miss.length + ')</div>' + miss.map(function (id) { var c = itemBy[id]; return '<div class="brow">' + pic(picOfItem(c)) + '<span class="tx"><span class="nm">' + esc(c.name) + '</span></span><button class="keep" data-act="findline" data-id="' + esc(id) + '">Find on bill</button></div>'; }).join('');
     if (on.length) hd += '<div class="secl">On your list (' + on.length + ')</div>' + on.map(lrow).join('');
     if (oth.length) hd += '<div class="secl">Deposit and discounts</div>' + oth.map(function (l) { return '<div class="brow"><span class="tx"><span class="nm">' + esc(l.name || l.till) + '</span></span><b>' + esc(eur(l.price)) + '</b></div>'; }).join('');
-    return hd + '<button class="primary" data-act="savebill" style="width:100%;margin-top:16px">Save bill' + (chk.length ? ' (' + chk.length + ' to check)' : '') + '</button><button class="alt" data-act="billagain" style="width:100%;display:block">Back</button></main>';
+    return hd + '<button class="alt" data-act="addline" style="width:100%;display:block">Add a missing line</button><button class="alt" data-act="billagain" style="width:100%;display:block">' + (b.leave === 'again' ? 'Not saved yet. Tap again to go back' : 'Back') + '</button>' +
+      '<div class="savebar"><button class="primary" data-act="savebill">Save bill' + (chk.length ? ' (' + chk.length + ' to check)' : '') + '</button></div></main>';
   }
+  function billSum(b) { return '<b>' + (b.total != null ? esc(eur(b.total)) : 'No total found') + '</b>' + (b.ok ? ' · lines add up' : b.total != null ? ' · lines add up to ' + esc(eur(b.sum)) + ', check them' : ''); }
   function pickResults(sh) {
     var l = U.bill.lines[sh.k], q = norm(sh.pq || ''), list;
     if (q) list = S.items.filter(function (c) { return matches(c, sh.pq); }).slice(0, 12);
@@ -838,6 +849,26 @@
       list = ids.slice(0, 12).map(function (id) { return itemBy[id]; }).filter(Boolean);
     }
     return list.map(function (c) { return '<button class="srow" data-act="setline" data-id="' + esc(c.id) + '"><span class="tx"><span class="nm">' + esc(c.name) + '</span>' + (deOf(c) ? '<span class="de" style="display:block">' + esc(deOf(c)) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>'; }).join('') || '<p class="syncp">' + (q ? 'No item found. Use New item below.' : 'No suggestion. Search for the item, or add it as new.') + '</p>';
+  }
+  function viewAddLine(sh) {
+    return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Add a bill line"><div class="top"><span class="serif tt">Add a missing line</span><button data-act="closesheet">Close</button></div>' +
+      '<label class="fld">Name on the bill<input id="alname" maxlength="60" value="' + esc(sh.name) + '" placeholder="e.g. Test Item Alpha" autocomplete="off"></label>' +
+      '<div class="two"><label class="fld">Quantity<input id="alq" inputmode="decimal" value="' + esc(sh.q) + '"></label><label class="fld">Price (EUR)<input id="alp" inputmode="decimal" value="' + esc(sh.p) + '"></label></div>' +
+      (sh.msg ? '<p class="syncmsg" role="alert">' + esc(sh.msg) + '</p>' : '') +
+      '<p class="syncp">The price is what the whole line cost.</p><button class="primary" data-act="alsave">Add line</button></div>';
+  }
+  function decimal(s) { var t = String(s).trim().replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? +t : NaN; }
+  // After a line that needed a check is settled, open the next one, so the list can be worked through in one go.
+  function nextCheck(k, needed) {
+    if (!needed) return;
+    var b = U.bill, order = b.lines.map(function (l, i) { return i; }).filter(function (i) { return i !== k && lineNeedsCheck(b.lines[i]); });
+    var next = order.filter(function (i) { return i > k; })[0]; if (next === undefined) next = order[0];
+    if (next !== undefined) U.sheet = { kind: 'line', k: next, pq: '' };
+  }
+  // Leaving a read bill that is not saved takes a second tap.
+  function mayLeave(how) {
+    var b = U.bill; if (!b || b.step !== 'check' || (b.editing && !b.touched) || !b.lines.length || b.leave === how) return true;
+    b.leave = how; say('Not saved yet. Tap again to leave without saving.'); return false;
   }
   function viewFindSheet(sh) {
     var b = U.bill, c = itemBy[sh.id], planned = plannedIds(S.history[b.i]);
@@ -855,7 +886,7 @@
       '<div class="list" id="pickres" style="margin-top:10px">' + pickResults(sh) + '</div>' +
       '<button class="alt" data-act="newline">New item “' + esc(titleCase(BILL.tokensOf(l.till).join(' ')) || l.till) + '”</button>' +
       '<div class="two"><label class="fld">Quantity<input id="lq" inputmode="decimal" value="' + esc(l.qty != null ? String(l.qty).replace('.', ',') : '') + '"></label><label class="fld">Price (EUR)<input id="lp" inputmode="decimal" value="' + esc(String(l.price).replace('.', ',')) + '"></label></div>' +
-      '<button class="alt" data-act="okline">The name is right, the numbers are checked</button>' +
+      (l.id || l.isNew ? '<button class="alt" data-act="okline">The name is right, the numbers are checked</button>' : '') +
       '<button class="del" data-act="skipline">Not food: leave out “' + esc(l.till.slice(0, 30)) + '”</button></div>';
   }
   function priceSheet(sh) {
@@ -945,9 +976,17 @@
   var ACT = {
     clearq: function () { U.query = ''; U.focusQ = true; },
     clearpq: function () { if (U.sheet) { U.sheet.pq = ''; U.focusP = true; } },
-    tab: function (t) { U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.sub = null; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
+    tab: function (t) { U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.sub = U.tab === 'settings' && U.bill && U.bill.step === 'check' ? 'bill' : null; U.histEdit = false; U.delTrip = null; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
     back: function () { if (U.section) { U.section = null; U.editing = false; } },
-    openhist: function () { U.sub = 'history'; U.openDay = -1; },
+    openhist: function () { U.sub = 'history'; U.openDay = -1; U.histEdit = false; U.delTrip = null; },
+    histedit: function () { U.histEdit = !U.histEdit; U.delTrip = null; },
+    deltrip: function (t) {
+      var ts = +t.dataset.ts; if (U.delTrip !== ts) { U.delTrip = ts; return; }
+      S.history = S.history.filter(function (h) { return h.ts !== ts; });
+      U.delTrip = null; U.openDay = -1; U.rmBill = null; if (!S.history.length) U.histEdit = false;
+      MIRROR.hold = false; // deleting the last trip must reach the safe copy too, or it would be restored
+      save(); say('Trip deleted');
+    },
     settingsback: function () { U.sub = null; },
     gohome: function () { U.tab = 'plan'; U.section = null; U.editing = false; },
     add: function () { if (U.section) openItemSheet(null); else if (U.query.trim()) openItemSheet(null); else openSecSheet(null); },
@@ -972,7 +1011,7 @@
     mark: function () { U.menu = false; shoppedFlow(); },
     buyagain: function () { if (!S.history.length) return; var n = 0; S.history[0].items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); say(n ? 'Added ' + n + ' items from the last trip' : 'Those items are already on the list'); },
     again: function (t) { var d = S.history[+t.dataset.i], n = 0; d.items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); U.tab = 'shop'; say(n ? 'Added ' + n + ' items to Shop' : 'Those items are already on the list'); },
-    day: function (t) { var i = +t.dataset.i; U.openDay = U.openDay === i ? -1 : i; },
+    day: function (t) { U.delTrip = null; var i = +t.dataset.i; U.openDay = U.openDay === i ? -1 : i; },
     mode: function (t) { U.armMeal = null; S.mode[t.dataset.meal] = t.dataset.mode; save(); },
     addmeal: function (t) {
       var m = MEALS.filter(function (x) { return x.id === t.dataset.meal; })[0], md = m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null;
@@ -990,7 +1029,7 @@
       startShare(sh);
     },
     syncstartanyway: function () { var sh = U.sheet; sh.newok = true; startShare(sh); },
-    addtrip: function () { U.sheet = { kind: 'pasttrip', date: ymd(new Date()), lines: [], pq: '', msg: '' }; },
+    addtrip: function () { U.delTrip = null; U.sheet = { kind: 'pasttrip', date: ymd(new Date()), lines: [], pq: '', msg: '' }; },
     ptadd: function (t) { var c = itemBy[t.dataset.id], sh = U.sheet; if (!c || sh.lines.some(function (l) { return l.id === c.id; })) return; var d = smartDefault(c); sh.lines.push({ id: c.id, name: c.name, pic: picOfItem(c), q: d.q, u: d.u }); sh.pq = ''; sh.msg = ''; },
     ptnew: function () { var sh = U.sheet, nm = titleCase(sh.pq.trim()); if (!nm || sh.lines.some(function (l) { return norm(l.name) === norm(nm); })) { if (nm) { sh.pq = ''; sh.msg = ''; } return; } sh.lines.push({ id: '', name: nm, pic: autoPic(nm) || 'generic-basket', q: 1, u: 'pc' }); sh.pq = ''; sh.msg = ''; },
     ptinc: function (t) { var l = U.sheet.lines[+t.dataset.k]; if (!l) return; l.q = Math.round((l.q + ptStep(l.u)) * 10) / 10; },
@@ -1029,16 +1068,26 @@
     openprices: function () { U.sub = 'prices'; },
     priceitem: function (t) { U.sheet = { kind: 'price', id: t.dataset.id }; },
     addbill: function (t) { U.sub = 'bill'; U.bill = { i: +t.dataset.i, step: 'input', shop: (S.history[+t.dataset.i] || {}).shop || '', text: '', msg: '' }; },
-    billtrip: function () { U.sub = 'bill'; U.bill = { i: -1, fresh: true, date: '', step: 'input', shop: '', text: '', msg: '' }; },
-    billback: function () { U.sub = 'history'; U.bill = null; U.sheet = null; },
-    billagain: function () { if (U.bill && U.bill.editing) { U.sub = 'history'; U.openDay = U.bill.i; U.bill = null; U.sheet = null; return; } if (U.bill) { U.bill.step = 'input'; U.bill.msg = ''; } },
+    billtrip: function () { U.delTrip = null; U.sub = 'bill'; U.bill = { i: -1, fresh: true, date: '', step: 'input', shop: '', text: '', msg: '' }; },
+    billback: function () { if (!mayLeave('back')) return; U.sub = 'history'; U.bill = null; U.sheet = null; },
+    typebill: function () { var b = U.bill; if (!b) return; b.lines = []; b.total = null; b.sum = 0; b.ok = false; b.step = 'check'; b.typed = true; b.msg = ''; b.leave = ''; if (b.fresh && !b.date) b.date = ymd(new Date()); },
+    addline: function () { U.bill.leave = ''; U.sheet = { kind: 'addline', name: '', q: '1', p: '', msg: '' }; },
+    alsave: function () {
+      var sh = U.sheet, b = U.bill, name = sh.name.trim(), q = decimal(sh.q), p = decimal(sh.p);
+      if (!name) { sh.msg = 'Enter the name.'; return; }
+      if (!(q > 0)) { sh.msg = 'Enter a quantity above zero.'; return; }
+      if (!(p >= 0)) { sh.msg = 'Enter the price, for example 1,29.'; return; }
+      b.lines.push(billLine({ name: name, qty: q, unit: q % 1 ? 'kg' : 'pc', price: Math.round(p * 100) / 100, kind: 'item', flags: [] }, candidates(), plannedIds(S.history[b.i])));
+      b.touched = true; recheckBill(); U.sheet = null;
+    },
+    billagain: function () { if (!mayLeave('again')) return; if (U.bill && U.bill.editing) { U.sub = 'history'; U.openDay = U.bill.i; U.bill = null; U.sheet = null; return; } if (U.bill) { U.bill.step = 'input'; U.bill.msg = ''; U.bill.leave = ''; } },
     readbill: function () { if (U.bill && U.bill.busy) return; readBill(); },
     scanbill: function () {
       if (!SCAN || !U.bill || U.bill.busy) return;
       SCAN.open().then(function (text) { if (!U.bill) return; U.bill.text = text; readBill(); render(); }, function (e) { if (U.bill && e && e.message !== 'cancelled') { U.bill.msg = e.message; render(); } });
     },
     pickline: function (t) { U.sheet = { kind: 'line', k: +t.dataset.k, pq: '' }; },
-    setline: function (t) { setLine(U.sheet.k, t.dataset.id); },
+    setline: function (t) { var k = U.sheet.k, need = lineNeedsCheck(U.bill.lines[k]); setLine(k, t.dataset.id); nextCheck(k, need); },
     findline: function (t) { U.sheet = { kind: 'find', id: t.dataset.id }; },
     linkline: function (t) { setLine(+t.dataset.k, U.sheet.id); },
     editbill: function (t) {
@@ -1047,9 +1096,9 @@
       var lines = h.bill.lines.map(function (l) { return billLine({ name: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind }, cands, planned); });
       U.sub = 'bill'; U.bill = { i: i, step: 'check', editing: true, shop: h.shop || '', text: '', msg: '', total: h.bill.total, lines: lines }; recheckBill();
     },
-    newline: function () { var l = U.bill.lines[U.sheet.k]; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; recheckBill(); U.sheet = null; },
-    skipline: function () { var l = U.bill.lines[U.sheet.k]; l.skip = true; recheckBill(); U.sheet = null; },
-    okline: function () { var l = U.bill.lines[U.sheet.k]; l.checked = true; l.flags = []; U.sheet = null; },
+    newline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; recheckBill(); U.sheet = null; nextCheck(k, need); },
+    skipline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.skip = true; recheckBill(); U.sheet = null; nextCheck(k, need); },
+    okline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.checked = true; l.flags = []; U.sheet = null; nextCheck(k, need); },
     savebill: function () { var n = U.bill.lines.filter(lineNeedsCheck).length; if (n && !U.bill.warned) { U.bill.warned = true; say(n + ' lines still need a check. Tap Save bill again to save anyway.'); return; } saveBill(); },
     rmbill: function (t) { var i = +t.dataset.i; if (U.rmBill !== i) { U.rmBill = i; return; } delete S.history[i].bill; delete S.history[i].shop; U.rmBill = null; save(); say('Bill removed'); },
     keepon: function (t) { var c = itemBy[t.dataset.id]; if (!c) { say('This item no longer exists'); return; } var x = S.history[+t.dataset.i], p = null; (x ? x.items : []).forEach(function (r) { if (r[4] === c.id || norm(r[0]) === norm(c.name)) p = r; }); if (S.sel[c.id]) { say(c.name + ' is already on the list'); return; } setSel(c, true); if (p && S.sel[c.id]) S.sel[c.id] = { q: p[1], u: p[3] }; save(); say(c.name + ' is back on the list'); },
@@ -1102,10 +1151,11 @@
   app.addEventListener('click', function (e) {
     var t = e.target.closest('[data-act]'); if (!t || !app.contains(t)) return;
     var f = ACT[t.dataset.act]; if (!f) return;
-    var scroller = app.querySelector('main'), top = scroller ? scroller.scrollTop : 0, sheetEl = app.querySelector('.sheet'), stop = sheetEl ? sheetEl.scrollTop : 0;
+    var scroller = app.querySelector('main'), top = scroller ? scroller.scrollTop : 0, sheetEl = app.querySelector('.sheet'), stop = sheetEl ? sheetEl.scrollTop : 0, before = U.sheet;
+    var how = t.dataset.act; if (U.bill && how !== 'billback' && how !== 'billagain') U.bill.leave = '';
     f(t); render();
     var m2 = app.querySelector('main'); if (m2 && ['toggle', 'pick', 'mode', 'day', 'selall', 'unit', 'setpic', 'delsheet', 'rmmeal', 'rmconfirm'].indexOf(t.dataset.act) !== -1) m2.scrollTop = top;
-    var s2 = app.querySelector('.sheet'); if (s2 && sheetEl) s2.scrollTop = stop;
+    var s2 = app.querySelector('.sheet'); if (s2 && sheetEl && U.sheet === before) s2.scrollTop = stop;
   });
   app.addEventListener('change', function (e) {
     var t = e.target;
@@ -1134,6 +1184,10 @@
   app.addEventListener('input', function (e) {
     var t = e.target;
     if (t.id === 'q') { U.query = t.value; render(); }
+    else if (t.id === 'billtotal' && U.bill) {
+      var bt = decimal(t.value); U.bill.total = bt >= 0 ? Math.round(bt * 100) / 100 : null; U.bill.typed = true; U.bill.touched = true; U.bill.leave = ''; recheckBill();
+      var bs = app.querySelector('.bsum'); if (bs) bs.innerHTML = billSum(U.bill);
+    }
     else if (t.id === 'sname' && U.sheet) {
       U.sheet.name = t.value;
       var sh = U.sheet;
@@ -1152,9 +1206,10 @@
     else if (t.id === 'sde' && U.sheet) U.sheet.de = t.value;
     else if (t.id === 'swords' && U.sheet) U.sheet.words = t.value;
     else if (t.id === 'billshop' && U.bill) U.bill.shop = t.value;
+    else if ((t.id === 'alname' || t.id === 'alq' || t.id === 'alp') && U.sheet) U.sheet[t.id === 'alname' ? 'name' : t.id === 'alq' ? 'q' : 'p'] = t.value;
     else if (t.id === 'billdate' && U.bill) U.bill.date = t.value;
     else if (t.id === 'billtext' && U.bill) U.bill.text = t.value;
-    else if ((t.id === 'lq' || t.id === 'lp') && U.sheet && U.bill) { var ln = U.bill.lines[U.sheet.k], nv = parseFloat(String(t.value).replace(',', '.')); if (isFinite(nv) && nv >= 0) { if (t.id === 'lq') ln.qty = nv; else { ln.price = Math.round(nv * 100) / 100; recheckBill(); } } }
+    else if ((t.id === 'lq' || t.id === 'lp') && U.sheet && U.bill) { U.bill.touched = true; var ln = U.bill.lines[U.sheet.k], nv = parseFloat(String(t.value).replace(',', '.')); if (isFinite(nv) && nv >= 0) { if (t.id === 'lq') ln.qty = nv; else { ln.price = Math.round(nv * 100) / 100; recheckBill(); } } }
     else if (t.id === 'pickq' && U.sheet) { U.sheet.pq = t.value; var pr = document.getElementById('pickres'); if (pr) pr.innerHTML = pickResults(U.sheet); }
     else if (t.id === 'ptq' && U.sheet && U.sheet.kind === 'pasttrip') { var psh = U.sheet; psh.pq = t.value; var qn = norm(psh.pq), rs = qn ? S.items.filter(function (c) { return matches(c, psh.pq) && !psh.lines.some(function (l) { return l.id === c.id; }); }).slice(0, 8) : [], pe = document.getElementById('ptres'); if (pe) pe.innerHTML = ptResults(psh, rs, qn && S.items.some(function (c) { return norm(c.name) === qn; })); }
     else if (t.id === 'bpass' && U.backup) U.backup.pass = t.value;

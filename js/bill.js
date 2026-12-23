@@ -31,7 +31,7 @@
     return { q: q, u: u, up: up, at: m.index, len: m[0].length };
   }
   function tidy(name) {
-    return String(name || '').replace(/[|_*#]+/g, ' ').replace(/^\s*\d{3,}\s+/, '').replace(/\s+[a-c]\s*$/i, '').replace(/\s{2,}/g, ' ').trim();
+    return String(name || '').replace(/[|_*#«»„“”‘’£]+/g, ' ').replace(/^\s*\d{3,}\s+/, '').replace(/\s+[a-c]\s*$/i, '').replace(/\s*(?:€|\beur)\s*$/i, '').replace(/\s{2,}/g, ' ').trim();
   }
   function hasLetters(s) { return /[a-zäöüß]{2}/i.test(s); }
 
@@ -48,15 +48,20 @@
   function parseBill(text) {
     var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
     var lines = [], total = null, pending = null, names = [], prices = [], i;
+    var last = null, ahead = null; // the item on the line just above, and an amount line waiting for the item below
+    function fits(it, a) { return Math.abs(r2(a.q * a.up) - it.price) <= 0.02; }
+    function amount(it, a) { it.qty = a.q; it.unit = a.u; it.unitPrice = a.up; it.flags = it.flags.filter(function (f) { return f !== 'sum'; }); }
     function addItem(name, q, u, up, price, extra) {
       var l = { raw: name, name: tidy(name), qty: q, unit: u, unitPrice: up, price: r2(price), kind: 'item', flags: [] };
       if (q != null && up != null && Math.abs(r2(q * up) - l.price) > 0.02) l.flags.push('sum');
       if (Math.abs(l.price) > 50) l.flags.push('big');
       if (!l.name || !hasLetters(l.name)) l.flags.push('name');
-      lines.push(l); pending = null; return l;
+      if (ahead && ahead.row === i - 1 && u === 'pc' && q === 1 && fits(l, ahead)) amount(l, ahead);
+      ahead = null; lines.push(l); pending = null; return l;
     }
     for (i = 0; i < raw.length; i++) {
-      var line = raw[i], n = norm(line), p = priceOf(line), q;
+      var line = raw[i], n = norm(line), p = priceOf(line), q, above = last;
+      last = null;
       if (TOTAL_RE.test(n)) { if (p) total = Math.abs(p.v); if (total != null) break; continue; }
       if (SKIP_RE.test(n)) continue;
       if (p && VOID_RE.test(n)) {
@@ -70,11 +75,20 @@
       if (p && p.v < 0) { lines.push({ raw: line, name: tidy(line.slice(0, p.at)) || 'Discount', qty: null, unit: null, unitPrice: null, price: r2(p.v), kind: 'discount', flags: [] }); pending = null; continue; }
       if (p && DISCOUNT_RE.test(n)) { lines.push({ raw: line, name: tidy(line.slice(0, p.at)), qty: null, unit: null, unitPrice: null, price: r2(-Math.abs(p.v)), kind: 'discount', flags: [] }); pending = null; continue; }
       q = qtyOf(line);
-      if (q && q.at === 0 && pending) { var t2 = priceOf(line.slice(q.len)); addItem(pending, q.q, q.u, q.up, t2 ? t2.v : r2(q.q * q.up)); continue; }
-      if (q && q.at > 0 && hasLetters(line.slice(0, q.at))) { var t3 = priceOf(line.slice(q.at + q.len)); addItem(line.slice(0, q.at), q.q, q.u, q.up, t3 ? t3.v : r2(q.q * q.up)); continue; }
+      if (q && q.at === 0) {
+        // "3 Stk x 1,25" or "0,756 kg x 1,29 EUR/kg": never an item of its own. It belongs to the item printed
+        // just above it (when the sum fits), to the item that follows, or to a name without a price before it.
+        var t2 = priceOf(line.slice(q.len)), cost = t2 ? t2.v : r2(q.q * q.up);
+        var nx = raw[i + 1] || '', np = priceOf(nx), below = !t2 && np && Math.abs(np.v - cost) <= 0.02 && hasLetters(tidy(nx.slice(0, np.at))) && !TOTAL_RE.test(norm(nx));
+        if (above && above.qty === 1 && above.unit === 'pc' && Math.abs(above.price - cost) <= 0.02) { amount(above, q); if (!fits(above, q)) above.flags.push('sum'); }
+        else if (pending && !below) addItem(pending, q.q, q.u, q.up, cost);
+        else { q.row = i; ahead = q; pending = null; }
+        continue;
+      }
+      if (q && q.at > 0 && hasLetters(line.slice(0, q.at))) { var t3 = priceOf(line.slice(q.at + q.len)); last = addItem(line.slice(0, q.at), q.q, q.u, q.up, t3 ? t3.v : r2(q.q * q.up)); continue; }
       if (p) {
         var nm = line.slice(0, p.at).trim();
-        if (hasLetters(nm)) { addItem(nm, 1, 'pc', p.v, p.v); continue; }
+        if (hasLetters(tidy(nm))) { last = addItem(nm, 1, 'pc', p.v, p.v); continue; }
         prices.push(p.v); continue;
       }
       if (hasLetters(line) && line.length >= 3) { pending = line; names.push(line); }
@@ -84,6 +98,8 @@
       names.forEach(function (nm, k) { addItem(nm, 1, 'pc', prices[k], prices[k]); });
     }
     var sum = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
+    // faded paper: the word before the total is often unreadable. A lone price equal to the sum of the lines is the total.
+    if (total == null && lines.length > 1 && prices.some(function (v) { return Math.abs(v - sum) <= 0.01; })) total = sum;
     return { lines: lines, total: total, sum: sum, ok: total != null && Math.abs(sum - total) <= 0.01, date: dateOf(text) };
   }
 
@@ -105,7 +121,7 @@
     return e + (la - i) + (lb - j) <= 1;
   }
   // Colours, tastes and pack words say nothing about which item it is: they never match on their own.
-  var WEAK = ['weiss', 'rot', 'rote', 'gelb', 'gruen', 'braun', 'schwarz', 'hell', 'dunkel', 'hot', 'spicy', 'scharf', 'mild', 'suess', 'sauer', 'natur', 'classic', 'original', 'gross', 'klein', 'fein', 'zart', 'gesalzen', 'mit', 'und', 'the', 'and'];
+  var WEAK = ['weiss', 'rot', 'rote', 'gelb', 'gruen', 'braun', 'schwarz', 'hell', 'dunkel', 'hot', 'spicy', 'scharf', 'mild', 'suess', 'sauer', 'natur', 'classic', 'original', 'gross', 'klein', 'fein', 'zart', 'creme', 'gesalzen', 'mit', 'und', 'the', 'and'];
   // cut: words the till shortened with a dot ("Champ."), which may stand for the start of a longer word.
   function wordScore(tokens, w, cut) {
     var parts = w.split(' '), hit = 0, best = 0, k, t, real = false;
@@ -128,7 +144,7 @@
     best = hit + (parts.length > 1 ? 5 * parts.length : 0) + Math.min(w.length, 12) / 20;
     return best;
   }
-  // cands: [{ id, words: ['phrase', ...] }]; learned: { 'till key': id }; planned: ids on this trip's list, which win
+  // cands: [{ id, words: ['phrase', ...], not: ['word start', ...] }]; learned: { 'till key': id }; planned: ids on this trip's list, which win
   // over other items unless another item fits clearly better. Returns { id, how, cands }.
   function matchName(name, cands, learned, planned) {
     var tokens = tokensOf(name), key = tokens.join(' '), cut = [], re = /([a-z]{4,})\./g, m, src = norm(name);
@@ -137,6 +153,8 @@
     if (learned && Object.prototype.hasOwnProperty.call(learned, key)) return { id: learned[key], how: 'learned', cands: [learned[key]] };
     var scored = [];
     cands.forEach(function (c) {
+      // "not": words or word parts that show the line is something else (cole slaw is not lettuce)
+      if (c.not && tokens.some(function (t) { return c.not.some(function (x) { return t.indexOf(x) !== -1; }); })) return;
       var best = 0, extra = 0;
       c.words.forEach(function (w) { var s = wordScore(tokens, norm(w), cut); if (s > best) { extra += best ? 0.5 : 0; best = s; } else if (s) extra += 0.5; });
       if (best) scored.push({ id: c.id, s: best + Math.min(extra, 2) });
