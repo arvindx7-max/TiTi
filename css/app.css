@@ -217,5 +217,5 @@ main>.filebtn{display:flex;align-items:center;justify-content:center;text-align:
 .ptline .rbtn[aria-disabled=true]{opacity:.45}
 
 .ptunits{flex:1 0 100%;margin-top:0}
-.fld input[type=date]{display:block;min-width:0;max-width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none;text-align:left}
-.fld input[type=date]::-webkit-date-and-time-value{text-align:left}
+.fld input[type=date]{display:block;min-width:0;max-width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none;text-align:left;line-height:45px;padding-top:0;padding-bottom:0}
+.fld input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;height:45px;line-height:45px}

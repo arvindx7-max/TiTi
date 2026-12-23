@@ -95,37 +95,52 @@
     }
     return e + (la - i) + (lb - j) <= 1;
   }
-  function wordScore(tokens, w) {
-    var parts = w.split(' '), hit = 0, best = 0, k, t;
+  // Colours, tastes and pack words say nothing about which item it is: they never match on their own.
+  var WEAK = ['weiss', 'rot', 'rote', 'gelb', 'gruen', 'braun', 'schwarz', 'hell', 'dunkel', 'hot', 'spicy', 'scharf', 'mild', 'suess', 'sauer', 'natur', 'classic', 'original', 'gross', 'klein', 'fein', 'zart', 'gesalzen', 'mit', 'und', 'the', 'and'];
+  // cut: words the till shortened with a dot ("Champ."), which may stand for the start of a longer word.
+  function wordScore(tokens, w, cut) {
+    var parts = w.split(' '), hit = 0, best = 0, k, t, real = false;
     for (k = 0; k < parts.length; k++) {
       var pw = parts[k], ok = 0;
       for (t = 0; t < tokens.length; t++) {
         var tk = tokens[t];
+        var was = ok;
         if (tk === pw || tk === pw + 's' || tk === pw + 'n' || tk === pw + 'en' || tk === pw + 'e') ok = Math.max(ok, 10);
+        else if (cut && cut.indexOf(tk) !== -1 && pw.indexOf(tk) === 0) ok = Math.max(ok, 4);
         else if (pw.length >= 4 && tk.length > pw.length && tk.slice(-pw.length) === pw) ok = Math.max(ok, 5);
         else if (tk.length >= 5 && pw.length >= 5 && pw.indexOf(tk) === 0) ok = Math.max(ok, 4);
         else if (tk.length >= 5 && pw.length >= 5 && lev1(tk, pw)) ok = Math.max(ok, 3);
+        if (ok > was && WEAK.indexOf(tk) === -1) real = true;
       }
       if (!ok) return 0;
       hit += ok;
     }
+    if (!real) return 0;
     best = hit + (parts.length > 1 ? 5 * parts.length : 0) + Math.min(w.length, 12) / 20;
     return best;
   }
-  // cands: [{ id, words: ['phrase', ...] }]; learned: { 'till key': id }. Returns { id, how, cands }.
-  function matchName(name, cands, learned) {
-    var tokens = tokensOf(name), key = tokens.join(' ');
+  // cands: [{ id, words: ['phrase', ...] }]; learned: { 'till key': id }; planned: ids on this trip's list, which win
+  // over other items unless another item fits clearly better. Returns { id, how, cands }.
+  function matchName(name, cands, learned, planned) {
+    var tokens = tokensOf(name), key = tokens.join(' '), cut = [], re = /([a-z]{4,})\./g, m, src = norm(name);
+    while ((m = re.exec(src))) cut.push(m[1]);
     if (!tokens.length) return { id: null, how: 'none', cands: [] };
     if (learned && Object.prototype.hasOwnProperty.call(learned, key)) return { id: learned[key], how: 'learned', cands: [learned[key]] };
     var scored = [];
     cands.forEach(function (c) {
       var best = 0, extra = 0;
-      c.words.forEach(function (w) { var s = wordScore(tokens, norm(w)); if (s > best) { extra += best ? 0.5 : 0; best = s; } else if (s) extra += 0.5; });
+      c.words.forEach(function (w) { var s = wordScore(tokens, norm(w), cut); if (s > best) { extra += best ? 0.5 : 0; best = s; } else if (s) extra += 0.5; });
       if (best) scored.push({ id: c.id, s: best + Math.min(extra, 2) });
     });
     if (!scored.length) return { id: null, how: 'none', cands: [] };
     scored.sort(function (a, b) { return b.s - a.s; });
     var top = scored[0], ids = scored.slice(0, 4).map(function (x) { return x.id; });
+    var mine = scored.filter(function (x) { return planned && planned.indexOf(x.id) !== -1; });
+    if (mine.length && mine[0].s >= 3 && mine[0].s >= top.s - 2) {
+      var pids = mine.map(function (x) { return x.id; }).concat(ids.filter(function (id) { return planned.indexOf(id) === -1; })).slice(0, 4);
+      if (mine.length > 1 && mine[1].s >= mine[0].s - 0.25) return { id: null, how: 'ambiguous', cands: pids };
+      return { id: mine[0].id, how: 'word', cands: pids };
+    }
     if (scored.length > 1 && scored[1].s >= top.s - 0.25) return { id: null, how: 'ambiguous', cands: ids };
     if (top.s < 3) return { id: null, how: 'weak', cands: ids };
     return { id: top.id, how: 'word', cands: ids };

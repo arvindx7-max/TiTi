@@ -137,6 +137,16 @@ var ITEMS = [
 ];
 
 // German display names (shown under the English name; the user can change them per item)
+// Words German tills print for common groceries, used only to link bill lines ("_" joins words that must all appear).
+var TILL = {
+  'tomatoes': 'rispentomate cherrytomate romatomate', 'onions': 'speisezwiebel', 'potatoes': 'speisekartoffel', 'mushrooms': 'champignon champignons egerlinge', 'capsicum': 'spitzpaprika bratpaprika', 'green-chilli': 'peperoni bratpaprika chilischote',
+  'spring-onions': 'lauchzwiebel', 'carrots': 'moehre karotte', 'lettuce': 'eisbergsalat', 'apples': 'tafelapfel', 'bananas': 'banane',
+  'milk': 'vollmilch h_milch frischmilch', 'eggs': 'freilandeier bodenhaltung', 'parmesan': 'parmigiano reggiano grana_padano', 'yogurt': 'joghurt', 'cheese-slices': 'scheibenkaese gouda',
+  'frozen-pizza': 'pizza steinofen_pizza steinofenpizza holzofenpizza flammkuchen', 'pizza-base': 'pizza_teig pizzateig', 'frozen-momos': 'dumpling dumplings momo gyoza', 'frozen-dumplings': 'dumpling dumplings gyoza',
+  'orange-juice': 'saft nektar apfel_trueb apfelsaft orangensaft multivitamin', 'apple-juice': 'apfel_trueb apfelsaft apfel_klar',
+  'chips': 'chips lays pringles chipsfrisch', 'toilet-paper': 'toilettenpapier klopapier', 'kitchen-paper': 'kuechenrolle haushaltstuecher'
+};
+
 var DE = {
   'tomatoes': 'Tomaten', 'onions': 'Zwiebeln', 'potatoes': 'Kartoffeln', 'coriander': 'Koriander',
   'cucumber': 'Gurke', 'broccoli': 'Brokkoli', 'lettuce': 'Salat', 'garlic': 'Knoblauch',

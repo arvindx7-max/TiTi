@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v4.3';
+  var VERSION = 'v5';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -538,6 +538,7 @@
     if (sh.kind === 'sync') return viewSync(sh);
     if (sh.kind === 'pasttrip') return viewPastTrip(sh);
     if (sh.kind === 'line' && U.bill) return viewLineSheet(sh);
+    if (sh.kind === 'find' && U.bill) return viewFindSheet(sh);
     if (sh.kind === 'price') return priceSheet(sh);
     if (sh.kind === 'backup') return viewBackup(sh);
     if (sh.kind === 'unmatched') {
@@ -666,6 +667,7 @@
       var w = [cleanWords(c.name)], d = cleanWords(deOf(c));
       if (d) w.push(d);
       cleanWords(c.alias).split(' ').forEach(function (x) { if (x) w.push(x); });
+      (TILL[c.id] || '').split(' ').forEach(function (x) { if (x) w.push(cleanWords(x)); });
       return { id: c.id, words: w.filter(Boolean) };
     });
   }
@@ -691,17 +693,40 @@
   }
   function titleCase(s) { return s.toLowerCase().replace(/(^|\s)([a-zäöü])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
   function tripIdOf(x) { if (x[4]) return x[4]; var k = norm(x[0]); for (var i = 0; i < S.items.length; i++) if (norm(S.items[i].name) === k) return S.items[i].id; return null; }
+  function plannedIds(h) { var out = []; ((h && h.items) || []).forEach(function (x) { var id = tripIdOf(x); if (id && itemBy[id] && out.indexOf(id) === -1) out.push(id); }); return out; }
+  function billLine(l, cands, planned) {
+    var o = { till: l.name, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind, flags: l.flags || [], id: null, how: 'none', cands: [], skip: false, isNew: false, newName: '', user: false };
+    if (l.kind === 'item') { var m = BILL.matchName(l.name, cands, S.learn, planned); o.id = m.id && itemBy[m.id] ? m.id : null; o.how = m.how; o.cands = m.cands; }
+    return o;
+  }
+  // Planned items of this trip that no bill line is linked to yet.
+  function missingPlanned() {
+    var b = U.bill, have = {};
+    b.lines.forEach(function (l) { if (l.kind === 'item' && !l.skip && l.id) have[l.id] = true; });
+    return plannedIds(S.history[b.i]).filter(function (id) { return !have[id]; });
+  }
+  // Planned by count (piece or pack), found on the bill, but fewer than planned: another line may belong to them.
+  function shortPlanned() {
+    var b = U.bill, have = {};
+    b.lines.forEach(function (l) { if (l.kind === 'item' && !l.skip && l.id && l.unit === 'pc') have[l.id] = (have[l.id] || 0) + l.qty; });
+    return ((S.history[b.i] || {}).items || []).filter(function (x) { var id = tripIdOf(x); return have[id] < x[1] && (x[3] === 'pc' || x[3] === 'pack'); }).map(tripIdOf);
+  }
   function readBill() {
-    var b = U.bill, r = BILL.parseBill(b.text || ''), cands = candidates();
+    var b = U.bill, r = BILL.parseBill(b.text || ''), cands = candidates(), planned = plannedIds(S.history[b.i]);
     if (!r.lines.length) { b.msg = 'No bill lines found. Try the scan again with more light, or paste the text.'; return; }
-    b.lines = r.lines.map(function (l) {
-      var o = { till: l.name, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind, flags: l.flags || [], id: null, how: 'none', cands: [], skip: false, isNew: false, newName: '', user: false };
-      if (l.kind === 'item') { var m = BILL.matchName(l.name, cands, S.learn); o.id = m.id; o.how = m.how; o.cands = m.cands; }
-      return o;
-    });
+    b.lines = r.lines.map(function (l) { return billLine(l, cands, planned); });
     b.total = r.total; b.sum = r.sum; b.ok = r.ok; b.step = 'check'; b.msg = '';
   }
   function recheckBill() { var b = U.bill; b.sum = Math.round(b.lines.reduce(function (a, x) { return a + (x.skip ? 0 : x.price); }, 0) * 100) / 100; b.ok = b.total != null && Math.abs(b.sum - b.total) <= 0.01; }
+  // Links a bill line to an item; other lines with the same till name follow unless the user set them.
+  function setLine(k, id) {
+    var b = U.bill, first = b.lines[k], key = BILL.keyOf(first.till);
+    b.lines.forEach(function (l) {
+      if (l !== first && (l.user || l.skip || l.kind !== 'item' || !key || BILL.keyOf(l.till) !== key)) return;
+      l.id = id; l.how = 'user'; l.user = true; l.isNew = false; l.skip = false; l.flags = [];
+    });
+    recheckBill(); U.sheet = null;
+  }
   function lineNeedsCheck(l) { return l.kind === 'item' && !l.skip && !l.isNew && (!l.id || l.flags.length > 0 && !l.checked); }
   function saveBill() {
     var b = U.bill, h = S.history[b.i]; if (!h) return;
@@ -732,7 +757,14 @@
     var byId = {}; lines.forEach(function (l) { if (l.id) (byId[l.id] = byId[l.id] || []).push(l); });
     h.items.forEach(function (x) {
       var id = tripIdOf(x), ls = id ? byId[id] : null;
-      if (ls) { used[id] = true; var q = 0, p = 0; ls.forEach(function (l) { q += l.qty; p += l.price; }); rows.bought.push({ name: x[0], pic: x[2], pq: x[1], pu: x[3], q: q, u: ls[0].unit, p: p }); }
+      if (ls) {
+        used[id] = true; var q = 0, p = 0; ls.forEach(function (l) { q += l.qty; p += l.price; });
+        var u = ls[0].unit, pu = x[3] || 'pc', a = BU[pu], z = BU[u], diff = '';
+        // packs and pieces count the same; weights and volumes allow 10 % either way
+        if ((pu === 'pc' || pu === 'pack') && u === 'pc') { u = pu; if (q < x[1]) diff = fmtQty(x[1] - q, pu) + ' less'; else if (q > x[1]) diff = fmtQty(q - x[1], pu) + ' more'; }
+        else if (a && z && a[0] === z[0] && a[0] !== 'pc') { var r = (q * z[1]) / (x[1] * a[1]); if (r < 0.9) diff = 'less than planned'; else if (r > 1.1) diff = 'more than planned'; }
+        rows.bought.push({ name: x[0], pic: x[2], pq: x[1], pu: x[3], q: q, u: u, p: p, diff: diff });
+      }
       else rows.not.push({ name: x[0], pic: x[2], id: id, pq: x[1], pu: x[3] });
     });
     lines.forEach(function (l) { if (!l.id || !used[l.id]) { var c = l.id ? itemBy[l.id] : null; rows.extra.push({ name: c ? c.name : l.till, pic: c ? picOfItem(c) : 'generic-bag', q: l.qty, u: l.unit, p: l.price }); } });
@@ -742,15 +774,16 @@
   function viewBillDay(h, i) {
     var t = billTrip(h), r = t.rows, s = '<div class="bsum"><b>' + esc(eur(t.total)) + '</b> total' + (h.shop ? ' · ' + esc(h.shop) : '') + '</div>';
     function row(x, mid) { return '<div class="brow">' + pic(x.pic) + '<span class="tx"><span class="nm">' + esc(x.name) + '</span><small>' + mid + '</small></span>' + (x.p != null ? '<b>' + esc(eur(x.p)) + '</b>' : '') + (x.id !== undefined ? '<button class="keep" data-act="keepon" data-id="' + esc(x.id || '') + '" data-i="' + i + '" data-n="' + esc(x.name) + '">Keep on list</button>' : '') + '</div>'; }
-    if (r.bought.length) s += '<div class="secl">Bought as planned</div>' + r.bought.map(function (x) { return row(x, 'planned ' + esc(fmtQty(x.pq, x.pu)) + ' → bought ' + esc(fmtQty(x.q, x.u))); }).join('');
+    if (r.bought.length) s += '<div class="secl">Bought as planned</div>' + r.bought.map(function (x) { return row(x, 'planned ' + esc(fmtQty(x.pq, x.pu)) + ' → bought ' + esc(fmtQty(x.q, x.u)) + (x.diff ? ' · <strong>' + esc(x.diff) + '</strong>' : '')); }).join('');
     if (r.extra.length) s += '<div class="secl">Extra, not planned</div>' + r.extra.map(function (x) { return row(x, esc(fmtQty(x.q, x.u))); }).join('');
     if (r.not.length) s += '<div class="secl">Not bought</div>' + r.not.map(function (x) { return row(x, 'planned ' + esc(fmtQty(x.pq, x.pu)) + ' · not on the bill'); }).join('');
     if (t.other) s += '<div class="bsum2">Deposit and discounts: ' + esc(eur(t.other)) + '</div>';
+    s += '<button class="primary alt2" data-act="editbill" data-i="' + i + '">Correct this bill</button>';
     return s + '<button class="del' + (U.rmBill === i ? ' arm' : '') + '" data-act="rmbill" data-i="' + i + '">' + (U.rmBill === i ? 'Tap again to remove this bill' : 'Remove this bill') + '</button>';
   }
   function viewBill() {
     var b = U.bill, h = S.history[b.i], dt = h ? new Date(h.ts).toLocaleDateString('en-GB', DAYF) : '';
-    var hd = viewPageHead('Add bill', { sub: dt }).replace('data-act="back"', 'data-act="billback"') + '<main>';
+    var hd = viewPageHead(b.editing ? 'Correct bill' : 'Add bill', { sub: dt }).replace('data-act="back"', 'data-act="billback"') + '<main>';
     if (b.step === 'input') {
       hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Test Shop One" autocomplete="off"></label>';
       hd += '<p class="syncp">Scan the bill with the camera. The picture is read on this phone and thrown away. It is not saved to Photos and never sent anywhere.</p>';
@@ -768,15 +801,30 @@
       return '<button class="brow" data-act="pickline" data-k="' + k + '">' + pic(c ? picOfItem(c) : 'generic-bag') + '<span class="tx"><span class="nm">' + esc(l.till) + '</span><small>→ ' + esc(to) + ' · ' + esc(l.qty != null ? fmtQty(l.qty, l.unit) : '') + '</small></span><b>' + esc(eur(l.price)) + '</b></button>';
     }
     if (chk.length) hd += '<div class="secl">Please check (' + chk.length + ')</div>' + chk.map(lrow).join('');
-    if (good.length) hd += '<div class="secl">Looks right (' + good.length + ')</div>' + good.map(lrow).join('');
+    var planned = plannedIds(h), on = good.filter(function (l) { return planned.indexOf(l.id) !== -1; }), off = good.filter(function (l) { return planned.indexOf(l.id) === -1; }), miss = missingPlanned();
+    if (off.length) hd += '<div class="secl">Not on your list (' + off.length + ')</div>' + off.map(lrow).join('');
+    if (miss.length) hd += '<div class="secl">On your list, not found yet (' + miss.length + ')</div>' + miss.map(function (id) { var c = itemBy[id]; return '<div class="brow">' + pic(picOfItem(c)) + '<span class="tx"><span class="nm">' + esc(c.name) + '</span></span><button class="keep" data-act="findline" data-id="' + esc(id) + '">Find on bill</button></div>'; }).join('');
+    if (on.length) hd += '<div class="secl">On your list (' + on.length + ')</div>' + on.map(lrow).join('');
     if (oth.length) hd += '<div class="secl">Deposit and discounts</div>' + oth.map(function (l) { return '<div class="brow"><span class="tx"><span class="nm">' + esc(l.name || l.till) + '</span></span><b>' + esc(eur(l.price)) + '</b></div>'; }).join('');
     return hd + '<button class="primary" data-act="savebill" style="width:100%;margin-top:16px">Save bill' + (chk.length ? ' (' + chk.length + ' to check)' : '') + '</button><button class="alt" data-act="billagain" style="width:100%;display:block">Back</button></main>';
   }
   function pickResults(sh) {
     var l = U.bill.lines[sh.k], q = norm(sh.pq || ''), list;
     if (q) list = S.items.filter(function (c) { return matches(c, sh.pq); }).slice(0, 12);
-    else list = (l.cands || []).map(function (id) { return itemBy[id]; }).filter(Boolean);
+    else {
+      var ids = missingPlanned().concat(shortPlanned());
+      (l.cands || []).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); });
+      list = ids.slice(0, 12).map(function (id) { return itemBy[id]; }).filter(Boolean);
+    }
     return list.map(function (c) { return '<button class="srow" data-act="setline" data-id="' + esc(c.id) + '"><span class="tx"><span class="nm">' + esc(c.name) + '</span>' + (deOf(c) ? '<span class="de" style="display:block">' + esc(deOf(c)) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>'; }).join('') || '<p class="syncp">' + (q ? 'No item found. Use New item below.' : 'No suggestion. Search for the item, or add it as new.') + '</p>';
+  }
+  function viewFindSheet(sh) {
+    var b = U.bill, c = itemBy[sh.id], planned = plannedIds(S.history[b.i]);
+    var rank = function (l) { return !l.id && !l.isNew ? 0 : planned.indexOf(l.id) === -1 ? 1 : 2; };
+    var list = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip; }).sort(function (x, y) { return rank(x) - rank(y); });
+    return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Choose bill line"><div class="top"><span class="serif tt">Which line is ' + esc(c ? c.name : 'it') + '?</span><button data-act="closesheet">Done</button></div>' +
+      list.map(function (l) { var t = l.isNew ? 'New item: ' + l.newName : itemBy[l.id] ? itemBy[l.id].name : 'Not matched'; return '<button class="brow" data-act="linkline" data-k="' + b.lines.indexOf(l) + '"><span class="tx"><span class="nm">' + esc(l.till) + '</span><small>now: ' + esc(t) + '</small></span><b>' + esc(eur(l.price)) + '</b></button>'; }).join('') +
+      '<button class="alt" data-act="closesheet">It is not on this bill</button></div>';
   }
   function viewLineSheet(sh) {
     var l = U.bill.lines[sh.k];
@@ -961,14 +1009,22 @@
     priceitem: function (t) { U.sheet = { kind: 'price', id: t.dataset.id }; },
     addbill: function (t) { U.sub = 'bill'; U.bill = { i: +t.dataset.i, step: 'input', shop: (S.history[+t.dataset.i] || {}).shop || '', text: '', msg: '' }; },
     billback: function () { U.sub = 'history'; U.bill = null; U.sheet = null; },
-    billagain: function () { if (U.bill) { U.bill.step = 'input'; U.bill.msg = ''; } },
+    billagain: function () { if (U.bill && U.bill.editing) { U.sub = 'history'; U.openDay = U.bill.i; U.bill = null; U.sheet = null; return; } if (U.bill) { U.bill.step = 'input'; U.bill.msg = ''; } },
     readbill: function () { if (U.bill && U.bill.busy) return; readBill(); },
     scanbill: function () {
       if (!SCAN || !U.bill || U.bill.busy) return;
       SCAN.open().then(function (text) { if (!U.bill) return; U.bill.text = text; readBill(); render(); }, function (e) { if (U.bill && e && e.message !== 'cancelled') { U.bill.msg = e.message; render(); } });
     },
     pickline: function (t) { U.sheet = { kind: 'line', k: +t.dataset.k, pq: '' }; },
-    setline: function (t) { var l = U.bill.lines[U.sheet.k]; l.id = t.dataset.id; l.how = 'user'; l.user = true; l.isNew = false; l.skip = false; l.flags = []; recheckBill(); U.sheet = null; },
+    setline: function (t) { setLine(U.sheet.k, t.dataset.id); },
+    findline: function (t) { U.sheet = { kind: 'find', id: t.dataset.id }; },
+    linkline: function (t) { setLine(+t.dataset.k, U.sheet.id); },
+    editbill: function (t) {
+      var i = +t.dataset.i, h = S.history[i]; if (!h || !h.bill) return;
+      var cands = candidates(), planned = plannedIds(h);
+      var lines = h.bill.lines.map(function (l) { return billLine({ name: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind }, cands, planned); });
+      U.sub = 'bill'; U.bill = { i: i, step: 'check', editing: true, shop: h.shop || '', text: '', msg: '', total: h.bill.total, lines: lines }; recheckBill();
+    },
     newline: function () { var l = U.bill.lines[U.sheet.k]; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; recheckBill(); U.sheet = null; },
     skipline: function () { var l = U.bill.lines[U.sheet.k]; l.skip = true; recheckBill(); U.sheet = null; },
     okline: function () { var l = U.bill.lines[U.sheet.k]; l.checked = true; l.flags = []; U.sheet = null; },

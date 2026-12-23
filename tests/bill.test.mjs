@@ -80,3 +80,19 @@ test('a learned till name wins', () => {
 test('unknown names stay unmatched', () => {
   assert.equal(B.matchName('XYZQ', CANDS).id, null);
 });
+
+test('an item on the trip list wins over an equal item that is not on it', () => {
+  const m = B.matchName('TESTGAMMA', CANDS, {}, ['h']);
+  assert.equal(m.id, 'h');
+});
+test('a clearly better item wins over one on the trip list', () => {
+  assert.equal(B.matchName('TEST ITEM BETA', CANDS, {}, ['a']).id, 'b');
+});
+test('a colour word alone never matches', () => {
+  assert.equal(B.matchName('WEISS', [{ id: 'w', words: ['weisstestalpha'] }]).id, null);
+});
+test('a word shortened with a dot matches the longer word', () => {
+  const c = [{ id: 'x', words: ['testalpha'] }];
+  assert.equal(B.matchName('TEST. WEISS', c).id, 'x');
+  assert.equal(B.matchName('TEST', c).id, null);
+});
