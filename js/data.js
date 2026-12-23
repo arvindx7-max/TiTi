@@ -144,7 +144,20 @@ var TILL = {
   'milk': 'vollmilch h_milch frischmilch', 'eggs': 'freilandeier bodenhaltung', 'parmesan': 'parmigiano reggiano grana_padano', 'yogurt': 'joghurt', 'cheese-slices': 'scheibenkaese gouda',
   'frozen-pizza': 'pizza steinofen_pizza steinofenpizza holzofenpizza flammkuchen', 'pizza-base': 'pizza_teig pizzateig', 'frozen-momos': 'dumpling dumplings momo gyoza', 'frozen-dumplings': 'dumpling dumplings gyoza',
   'orange-juice': 'saft nektar apfel_trueb apfelsaft orangensaft multivitamin', 'apple-juice': 'apfel_trueb apfelsaft apfel_klar',
-  'chips': 'chips lays pringles chipsfrisch', 'toilet-paper': 'toilettenpapier klopapier', 'kitchen-paper': 'kuechenrolle haushaltstuecher'
+  'chips': 'chips lays pringles chipsfrisch', 'toilet-paper': 'toilettenpapier klopapier', 'kitchen-paper': 'kuechenrolle haushaltstuecher',
+  'sour-cream': 'creme_fraiche schmand', 'noodles': 'udon', 'instant-noodles': 'ramen', 'turkey': 'putenbrust', 'toast': 'sandwich',
+  'peas-pod': 'kaiserschoten zuckerschoten', 'stock-cubes': 'gefluegelfond gefluegelfon', 'pumpkin': 'butternut', 'cake': 'tarte',
+  'frozen-spinach': 'rahmspinat', 'diapers': 'pants windelpants', 'baby-muesli': 'kindermuesli kinder_muesli', 'muesli-bars': 'fruchtriegel'
+};
+// more till words for items that already have some above
+(function (more) { for (var k in more) TILL[k] = TILL[k] ? TILL[k] + ' ' + more[k] : more[k]; })({
+  'cheese-slices': 'gruenlaender gratinkaese', 'green-chilli': 'chili_rot', 'frozen-dumplings': 'maultaschen mault'
+});
+// Till words that show a line is something else than the item (word starts). Stops confident wrong matches.
+var NOT_TILL = {
+  'lettuce': ['slaw'], 'spinach': ['mault', 'rahm'], 'penne': ['udon', 'ramen', 'paste'], 'spaghetti': ['udon', 'ramen'],
+  'cola': ['chocola', 'schokola', 'rucola'], 'instant-noodles': ['paste'], 'muesli': ['kindermuesli', 'riegel'],
+  'chocolate-spread': ['fraiche', 'tarte'], 'chocolate': ['tarte']
 };
 
 var DE = {
@@ -302,6 +315,24 @@ PIC_WORDS.push.apply(PIC_WORDS, [
   ['coffee', 'espresso kaffeebohnen'], ['tea', 'teebeutel kraeutertee green_tea black_tea'], ['chicken', 'haehnchenbrust chicken_breast poulet'],
   ['sausages', 'wuerstchen bratwurst'], ['minced-beef', 'beef rindfleisch rinderhack'],
   ['dish-soap', 'spuelmaschinentabs dishwasher_tablets geschirrspueler'], ['sponges', 'reiniger putzmittel cleaner'], ['bin-liners', 'muellsack muellsaecke']
+]);
+// v5.2: catalogue items that have no illustration of their own borrow the closest one until theirs is drawn
+// (without this they showed their section's picture: tofu as a milk bottle, radish as tomatoes).
+// Phrases go first so that a shorter word cannot win over them.
+PIC_WORDS.unshift.apply(PIC_WORDS, [
+  ['generic-box', 'gift_wrap gift_paper wrapping_paper geschenkpapier'], ['generic-bottle', 'soy_sauce sojasauce sweet_chilli_sauce'],
+  ['generic-jar', 'curry_paste currypaste'], ['spinach', 'pak_choi'], ['coriander', 'curry_leaves chives schnittlauch dill'], ['coffee', 'hot_chocolate']
+]);
+PIC_WORDS.push.apply(PIC_WORDS, [
+  ['spring-onions', 'leek lauch'], ['soup-vegetables', 'celery celeriac parsnip fennel sellerie pastinake fenchel'], ['beetroot', 'radish radieschen'],
+  ['sweet-potato', 'pumpkin kürbis'], ['cabbage', 'brussels rosenkohl'], ['green-beans', 'asparagus spargel'], ['green-chilli', 'okra'],
+  ['coconut-milk', 'coconut kokos'], ['generic-basket', 'kiwi melon peaches plums cherries apricots pomegranate papaya dates figs raisins'],
+  ['butter', 'ghee'], ['yogurt', 'pudding dessert'], ['paneer', 'tofu'], ['lamb-chops', 'pork'], ['ham', 'salami'], ['fish-fillet', 'trout forelle'],
+  ['tuna', 'sardines sardinen'], ['rolls', 'bagels'], ['cake', 'muffins'], ['croissant', 'pastry'], ['rice', 'couscous'], ['cornflour', 'semolina grieß'],
+  ['pizza-sauce', 'ketchup'], ['burger-sauce', 'mustard senf'], ['generic-bottle', 'vinegar essig syrup deodorant mouthwash'],
+  ['generic-jar', 'pesto pickles olives cinnamon cardamom tahini'], ['generic-box', 'stock_cubes brühe baking_powder backpulver momos dishwasher_tabs light_bulbs matches razors chocolate schokolade'],
+  ['ground-coffee', 'cocoa kakao'], ['generic-bag', 'almonds cashews walnuts peanuts nuts nüsse fries pommes gummy'], ['ready-meal', 'soup suppe'],
+  ['soda', 'energy_drink'], ['laundry-detergent', 'fabric_softener weichspüler'], ['baby-shampoo', 'shower_gel duschgel'], ['sanitiser', 'hand_soap handseife'], ['rusks', 'biscuits crackers kekse']
 ]);
 // Words that name a whole section: used when a new section is typed, so it gets that section's picture.
 var SEC_WORDS = [

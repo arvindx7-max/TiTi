@@ -366,12 +366,14 @@ test('v4 review fixes 2: un-skipping updates the total, a second bad file clears
   await page.locator('[data-act="skipline"]').click();
   assert.match(await page.locator('.bsum').innerText(), /lines add up/);
   // a skipped line is not shown; read the text again, skip, and put it back through the sheet is covered by recheck on setline/newline
+  await page.locator('[data-act="billagain"]').click(); // v5.2: leaving a corrected, unsaved bill takes a second tap
   await page.locator('[data-act="billagain"]').click();
   await page.locator('[data-act="readbill"]').click();
   await page.locator('.brow', { hasText: 'ZZ NOTFOOD' }).click();
   await page.locator('[data-act="newline"]').click();
   assert.match(await page.locator('.bsum').innerText(), /check them/);
   // backup: first a valid-looking file, then a too-big one
+  await page.locator('[data-act="billback"]').click(); // v5.2: leaving a corrected, unsaved bill takes a second tap
   await page.locator('[data-act="billback"]').click();
   await page.locator('[data-act="settingsback"]').click();
   await page.locator('[data-act="openbackup"]').click();
