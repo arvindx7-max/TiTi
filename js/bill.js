@@ -56,7 +56,7 @@
       if (q != null && up != null && Math.abs(r2(q * up) - l.price) > 0.02) l.flags.push('sum');
       if (Math.abs(l.price) > 50) l.flags.push('big');
       if (!l.name || !hasLetters(l.name)) l.flags.push('name');
-      if (ahead && u === 'pc' && q === 1 && fits(l, ahead)) amount(l, ahead);
+      if (ahead && ahead.row === i - 1 && u === 'pc' && q === 1 && fits(l, ahead)) amount(l, ahead);
       ahead = null; lines.push(l); pending = null; return l;
     }
     for (i = 0; i < raw.length; i++) {
@@ -77,17 +77,18 @@
       q = qtyOf(line);
       if (q && q.at === 0) {
         // "3 Stk x 1,25" or "0,756 kg x 1,29 EUR/kg": never an item of its own. It belongs to the item printed
-        // just above it (when the sum fits), to a name without a price before it, or to the item that follows.
+        // just above it (when the sum fits), to the item that follows, or to a name without a price before it.
         var t2 = priceOf(line.slice(q.len)), cost = t2 ? t2.v : r2(q.q * q.up);
-        if (above && above.qty === 1 && above.unit === 'pc' && Math.abs(above.price - cost) <= 0.02) amount(above, q);
-        else if (pending) addItem(pending, q.q, q.u, q.up, cost);
-        else ahead = q;
+        var nx = raw[i + 1] || '', np = priceOf(nx), below = !t2 && np && Math.abs(np.v - cost) <= 0.02 && hasLetters(tidy(nx.slice(0, np.at))) && !TOTAL_RE.test(norm(nx));
+        if (above && above.qty === 1 && above.unit === 'pc' && Math.abs(above.price - cost) <= 0.02) { amount(above, q); if (!fits(above, q)) above.flags.push('sum'); }
+        else if (pending && !below) addItem(pending, q.q, q.u, q.up, cost);
+        else { q.row = i; ahead = q; pending = null; }
         continue;
       }
       if (q && q.at > 0 && hasLetters(line.slice(0, q.at))) { var t3 = priceOf(line.slice(q.at + q.len)); last = addItem(line.slice(0, q.at), q.q, q.u, q.up, t3 ? t3.v : r2(q.q * q.up)); continue; }
       if (p) {
         var nm = line.slice(0, p.at).trim();
-        if (hasLetters(nm)) { last = addItem(nm, 1, 'pc', p.v, p.v); continue; }
+        if (hasLetters(tidy(nm))) { last = addItem(nm, 1, 'pc', p.v, p.v); continue; }
         prices.push(p.v); continue;
       }
       if (hasLetters(line) && line.length >= 3) { pending = line; names.push(line); }
@@ -152,8 +153,8 @@
     if (learned && Object.prototype.hasOwnProperty.call(learned, key)) return { id: learned[key], how: 'learned', cands: [learned[key]] };
     var scored = [];
     cands.forEach(function (c) {
-      // "not": till words that show the line is something else (cole slaw is not lettuce)
-      if (c.not && tokens.some(function (t) { return c.not.some(function (x) { return t.indexOf(x) === 0; }); })) return;
+      // "not": words or word parts that show the line is something else (cole slaw is not lettuce)
+      if (c.not && tokens.some(function (t) { return c.not.some(function (x) { return t.indexOf(x) !== -1; }); })) return;
       var best = 0, extra = 0;
       c.words.forEach(function (w) { var s = wordScore(tokens, norm(w), cut); if (s > best) { extra += best ? 0.5 : 0; best = s; } else if (s) extra += 0.5; });
       if (best) scored.push({ id: c.id, s: best + Math.min(extra, 2) });

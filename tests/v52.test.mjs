@@ -151,3 +151,36 @@ test('v5.2 the page itself cannot be dragged, only the list scrolls, and a redra
     await page.context().close();
   }
 });
+
+test('v5.2 review: headers, currency words, misread quantities and compounds', () => {
+  assert.deepEqual(items('Test Shop One\n2 x 1,29\nTestalpha 2,58\nSUMME 2,58'), [['Testalpha', 2, 'pc', 2.58]]);
+  const r = BILL.parseBill('TESTALPHA 1,29\nTESTBETA 1,29\nEUR 2,58');
+  assert.equal(r.total, 2.58); assert.equal(r.lines.length, 2);
+  const m = BILL.parseBill('TESTALPHA 2,58\n3 x 1,29 2,58\nSUMME 2,58');
+  assert.ok(m.lines[0].flags.includes('sum'));
+  assert.equal(BILL.matchName('TESTALPHA BIOTESTBETA', [{ id: 'ta', words: ['testalpha'], not: ['testbeta'] }], {}).id, null);
+});
+
+test('v5.2 review: a typed total is saved with one tap; a line without an item cannot be confirmed', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page, errors } = await open(browser, VIEWS[0][0], VIEWS[0][1]);
+  await page.locator('[data-act="billtrip"]').click();
+  await page.locator('[data-act="typebill"]').click();
+  await page.locator('[data-act="addline"]').click();
+  await page.fill('#alname', 'testalpha');
+  await page.fill('#alp', '1,29');
+  await page.locator('[data-act="alsave"]').click();
+  await page.locator('[data-act="addline"]').click();
+  await page.fill('#alname', 'testgamma');
+  await page.fill('#alp', '1,29');
+  await page.locator('[data-act="alsave"]').click();
+  await page.locator('[data-act="pickline"]').first().click();
+  assert.equal(await page.locator('[data-act="okline"]').count(), 0);
+  await page.locator('[data-act="skipline"]').click();
+  await page.fill('#billtotal', '1,29');
+  assert.match(await page.locator('.bsum').innerText(), /lines add up/);
+  await page.locator('[data-act="savebill"]').click();
+  assert.equal(await page.locator('[data-act="savebill"]').count(), 0);
+  assert.deepEqual(errors, []);
+});
