@@ -136,11 +136,13 @@ test('v4 backup is locked: wrong passphrase fails, right one restores', async (t
   await openBackupSheet(page);
   await page.locator('[data-act="bkrestore"]').click();
   await page.setInputFiles('#rfile', path);
+  await page.waitForSelector('.syncp:has-text("File chosen")');
   await page.fill('#rpass', 'wrong-passphrase');
   await page.locator('[data-act="dorestore"]').click();
   await page.locator('[data-act="dorestore"]').click();
   assert.match(await page.locator('.syncmsg').innerText(), /Wrong passphrase/);
   await page.setInputFiles('#rfile', path);
+  await page.waitForSelector('.syncp:has-text("File chosen")');
   await page.fill('#rpass', 'test-passphrase-only');
   await page.locator('[data-act="dorestore"]').click();
   await page.locator('[data-act="dorestore"]').click();
