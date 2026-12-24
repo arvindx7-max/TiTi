@@ -98,8 +98,17 @@ test('v5.3 a hand-made money-back line keeps its Remove button after saving; no 
   assert.ok(till.includes('chili_rot') && till.includes('hot_spicy'));
   await page.evaluate(() => { window.__TITI.updateReady(); window.__TITI.updateReady(); });
   assert.equal(await page.locator('#update').count(), 1);
-  const box = await page.locator('#update button').boundingBox();
-  assert.ok(box.height >= 44);
+  for (const b of await page.locator('#update button').all()) assert.ok((await b.boundingBox()).height >= 44);
+  await page.locator('#update .later').click();
+  assert.equal(await page.locator('#update').count(), 0);
+  // with a bill that is not saved yet, the first tap on Update only warns
+  await page.locator('[data-act="savebill"]').click();
+  assert.equal(await page.locator('[data-act="rmline"]').count(), 0);
+  await page.locator('[data-act="editbill"]').click();
+  await page.evaluate(() => window.__TITI.updateReady());
+  await page.locator('#update button:not(.later)').click();
+  assert.match(await page.locator('#update').innerText(), /unsaved bill/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   const sw = await (await page.request.get(server.url + 'sw.js')).text();
   assert.match(sw, /cache: 'reload'/);
   assert.deepEqual(errors, []);

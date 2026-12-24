@@ -66,13 +66,16 @@
     return res.json();
   }
   async function push(list) {
+    var mine = cr;               // turned off while sending: stop here, nothing more goes out
     for (var i = 0; i < list.length; i += CHUNK) {
       var writes = [];
       for (var j = i; j < Math.min(list.length, i + CHUNK); j++) {
+        if (cr !== mine) return;
         var id = await docId(list[j].key);
         var c = await seal(id, { k: list[j].key, v: list[j].v });
         writes.push({ update: { name: root() + '/spaces/' + cr.space + '/records/' + id, fields: { c: { stringValue: c } } }, updateTransforms: [{ fieldPath: 't', setToServerValue: 'REQUEST_TIME' }] });
       }
+      if (cr !== mine) return;
       await api(':commit', { writes: writes });
     }
   }
@@ -125,7 +128,9 @@
     }
     info.pending = diff.length;
     if (!diff.length) return;
+    var mine = cr;
     await push(diff);
+    if (cr !== mine) return;     // turned off meanwhile: the sync record stays removed
     diff.forEach(function (d) { if (d.json === null) delete st.base[d.key]; else st.base[d.key] = d.json; });
     info.pending = 0; persist();
   }
@@ -182,12 +187,14 @@
   async function begin(code, initial) {
     cr = await derive(code);
     st = { code: code, base: {}, lastT: '', ge: false, last: 0 }; info.pending = 0; fails = 0; nextTry = 0;
+    var mine = cr;
     try {
       setState('syncing');
       var r = await pull(initial);
       if (initial && !r.total) { var nf = new Error('none'); nf.notfound = true; throw nf; }
       await flush();
-    } catch (e) { await stop(); throw say(e); }
+    } catch (e) { if (cr === mine) await stop(); throw say(e); }
+    if (cr !== mine) return;
     st.last = Date.now(); info.last = st.last; persist(); setState('ok'); arm(); host.refresh();
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { nextTry = 0; tick(); } });

@@ -299,6 +299,12 @@ test('v5.3 code is confirmed once, a fresh Home Screen icon restores, a file res
   await openSync(a); await a.locator('[data-act="syncmore"]').click(); await a.locator('[data-act="openrestore"]').click();
   assert.match(await a.locator('.sheet').textContent(), /turned off first/);
   await a.setInputFiles('#rfile', file); await a.fill('#rpass', 'test-passphrase-only');
+  // a phone that cannot store the file keeps cloud backup on
+  await a.evaluate(() => { const real = Storage.prototype.setItem; window.__real = real; Storage.prototype.setItem = function (k, v) { if (k === 'titi-v1') throw new Error('full'); return real.call(this, k, v); }; });
+  await a.locator('[data-act="dorestore"]').click(); await a.locator('[data-act="dorestore"]').click();
+  await a.waitForSelector('.sheet:has-text("Nothing was changed")');
+  assert.equal(await a.evaluate(() => window.TITI_SYNC.on()), true);
+  await a.evaluate(() => { Storage.prototype.setItem = window.__real; });
   await a.locator('[data-act="dorestore"]').click(); await a.locator('[data-act="dorestore"]').click();
   await a.waitForSelector('#syncin');
   assert.equal(await a.locator('#syncin').inputValue(), code);
@@ -308,4 +314,28 @@ test('v5.3 code is confirmed once, a fresh Home Screen icon restores, a file res
   await a.locator('[data-act="syncjoin"]').click(); await a.waitForSelector('.syncst:has-text("Synced")');   // the card shows "Syncing" before the data has arrived
   assert.equal(await a.evaluate(() => window.__TITI.state().learn.testbeta), 'milk');
   assert.deepEqual(a.errors, []); assert.deepEqual(b.errors, []);
+});
+
+test('v5.3 turning cloud backup off during a send leaves no sync record behind', async (t) => {
+  const browser = await launch(kind); t.after(() => browser.close());
+  const fs = fakeFirestore();
+  const real = fs.handler;
+  let hold = null, arrived = null;
+  fs.handler = async (route) => {
+    if (hold && route.request().method() !== 'OPTIONS' && route.request().url().includes(':commit')) { arrived(); await hold; }
+    return real(route);
+  };
+  const a = await phone(browser, fs);
+  await startSharing(a);
+  let release;
+  hold = new Promise((r) => { release = r; });
+  const reached = new Promise((r) => { arrived = r; });
+  await a.evaluate(() => { window.__TITI.state().learn.testalpha = 'milk'; window.TITI_SYNC.now(); });
+  await reached;
+  await a.evaluate(() => window.TITI_SYNC.stop());
+  release(); hold = null;
+  await a.waitForTimeout(800);
+  assert.equal(await a.evaluate(() => localStorage.getItem('titi-sync-v1')), null);
+  assert.equal(await a.evaluate(() => window.TITI_SYNC.on()), false);
+  assert.deepEqual(a.errors, []);
 });

@@ -286,7 +286,7 @@
   function askPersist() {
     try {
       if (!navigator.storage || !navigator.storage.persist) { PERSIST = 'no'; return; }
-      var done = function (ok) { PERSIST = ok ? 'yes' : 'no'; if (U.tab === 'settings' && !U.sheet) render(); };
+      var done = function (ok) { PERSIST = ok ? 'yes' : 'no'; protRefresh(); };
       (navigator.storage.persisted ? navigator.storage.persisted() : Promise.resolve(false)).then(function (p) { return p ? true : navigator.storage.persist(); }).then(done, function () { PERSIST = 'no'; });
     } catch (e) { PERSIST = 'no'; }
   }
@@ -555,7 +555,7 @@
       '<label class="fld">Recovery code<textarea id="wcode" class="unlist" rows="3" placeholder="Paste the code here" autocomplete="off" autocapitalize="off" spellcheck="false">' + esc(w.code || '') + '</textarea></label>' +
       (w.msg ? '<p class="syncmsg" role="alert">' + esc(w.msg) + '</p>' : '') +
       '<button class="primary" data-act="wrestore"' + (w.busy ? ' disabled' : '') + '>' + (w.busy ? 'Restoring…' : 'Restore my data') + '</button>' +
-      '<button class="lnk" data-act="openrestore">Restore from a backup file</button><button class="lnk" data-act="wskip">Start fresh</button></main>';
+      '<button class="lnk" data-act="openrestore"' + (w.busy ? ' disabled' : '') + '>Restore from a backup file</button><button class="lnk" data-act="wskip"' + (w.busy ? ' disabled' : '') + '>Start fresh</button></main>';
   }
   function endWelcome() { U.welcome = null; setMeta('welcome', 'done'); }
   function viewSheet() {
@@ -1180,8 +1180,8 @@
         if (U.backup !== bk) return;
         // cloud backup is turned off first: otherwise an older file would delete newer trips online
         var code = SYNC && SYNC.on() ? SYNC.code() : '';
-        if (code) SYNC.stop();
         try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { bk.busy = false; bk.confirm = false; bk.msg = 'This phone could not store the backup. Nothing was changed.'; render(); return; }
+        if (code) SYNC.stop();   // only now: a backup that could not be stored leaves cloud backup on
         S = load(); MIRROR.restored = true; if (MIRROR.hold && S.history.length) { MIRROR.hold = false; } index(); U.backup = null; U.sheet = null; U.bill = null; U.sub = null; if (U.welcome) endWelcome(); save(); say('Backup restored');
         if (code) U.sheet = { kind: 'sync', step: 'join', confirm: false, busy: false, code: code, msg: 'Backup restored. Cloud backup is now off, so nothing online was deleted. Tap Restore my data to join it again.' };
         render();
@@ -1349,8 +1349,14 @@
     if (document.getElementById('update')) return;
     var d = document.createElement('div'); d.id = 'update'; d.setAttribute('role', 'status');
     var t = document.createElement('span'); t.textContent = 'A new version is ready';
-    var u = document.createElement('button'); u.type = 'button'; u.textContent = 'Update'; u.addEventListener('click', function () { location.reload(); });
-    d.appendChild(t); d.appendChild(u); document.body.appendChild(d);
+    var l = document.createElement('button'); l.type = 'button'; l.className = 'later'; l.textContent = 'Later'; l.addEventListener('click', function () { d.remove(); });
+    var u = document.createElement('button'); u.type = 'button'; u.textContent = 'Update';
+    u.addEventListener('click', function () {
+      // a bill that is read but not saved would be lost by reloading: ask for a second tap
+      if (U.bill && !d.dataset.armed) { d.dataset.armed = '1'; t.textContent = 'The unsaved bill will be lost'; u.textContent = 'Update anyway'; return; }
+      location.reload();
+    });
+    d.appendChild(t); d.appendChild(l); d.appendChild(u); document.body.appendChild(d);
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     var had = !!navigator.serviceWorker.controller;
