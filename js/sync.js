@@ -78,6 +78,7 @@
   }
   // Reads only what changed since the last visit (ordered by the server's own clock, so the phones' clocks do not matter).
   async function pull(initial) {
+    var mine = cr;
     var total = 0, bad = 0, applied = 0;
     for (;;) {
       var sq = { from: [{ collectionId: 'records' }], orderBy: [{ field: { fieldPath: 't' }, direction: 'ASCENDING' }], limit: PAGE };
@@ -97,6 +98,7 @@
           if (!pending) todo.push({ key: o.k, v: o.v === undefined ? null : o.v, cur: cur, want: want });
         } catch (e) { bad++; }
       }
+      if (cr !== mine) throw new Error('stopped');
       // look again just before applying: a change made while the records were being unlocked must not be overwritten
       var now = host.records(), list = [];
       todo.forEach(function (x) {
@@ -146,13 +148,16 @@
     if (!cr || !host) return;
     if (busy) { again = true; return; }
     busy = true;
+    var mine = cr;
     try {
       var r = await pull(!!initial);
+      if (cr !== mine) return;          // turned off meanwhile
       await flush();
+      if (cr !== mine) return;
       fails = 0; nextTry = 0; st.last = Date.now(); info.last = st.last; persist();
       setState('ok');                    // redraws only when the state changed
       if (r.applied) host.refresh();
-    } catch (e) { failure(e); }
+    } catch (e) { if (cr === mine) failure(e); }
     finally { busy = false; if (again) { again = false; cycle(); } }
   }
   function tick() {
@@ -170,7 +175,7 @@
     return m ? m[1] : '';
   }
   function say(e) {
-    var r = new Error(e && e.wrong ? 'This code does not fit the shared list.' : e && e.status === 404 ? 'No database was found in the sync project. Create the Firestore database in the Firebase console first.' : e && e.status ? 'The server refused the request (' + e.status + '). Check that the key is allowed for this app and the database rules are published.' : e && e.notfound ? 'No shared list was found for this code.' : 'No connection. Check the internet and try again.');
+    var r = new Error(e && e.wrong ? 'This code does not fit the online copy.' : e && e.status === 404 ? 'No database was found in the sync project. Create the Firestore database in the Firebase console first.' : e && e.status ? 'The server refused the request (' + e.status + '). Check that the key is allowed for this app and the database rules are published.' : e && e.notfound ? 'No shared list was found for this code.' : 'No connection. Check the internet and try again.');
     r.state = e && e.wrong ? 'wrongkey' : e && e.status ? 'error' : e && e.notfound ? 'notfound' : 'offline';
     return r;
   }
@@ -201,7 +206,7 @@
     },
     join: async function (text) {
       var code = parseCode(text);
-      if (!code) { var e = new Error('That is not a pairing code.'); e.state = 'badcode'; throw e; }
+      if (!code) { var e = new Error('That is not a recovery code.'); e.state = 'badcode'; throw e; }
       await begin(code, true);
     },
     now: function () { nextTry = 0; return cycle(); },

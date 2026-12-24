@@ -39,6 +39,7 @@ async function mirrorReady(p) {
   }
   throw new Error('the safe copy was not written');
 }
+const more = async (p) => { await settings(p); await p.locator('[data-act="opensync"]').click(); await p.locator('[data-act="syncmore"]').click(); };
 const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
 test('Add past trip: date and items entered by the person, joins History, bill can follow', async () => {
@@ -160,19 +161,19 @@ test('Saved v3 and v4 data load into v4.1 without losing anything', async () => 
   await browser.close();
 });
 
-test('Protection block in Settings shows storage, safe copy and shared list', async () => {
+test('Cloud backup row and More options show the state of this phone', async () => {
   const browser = await launch('chromium');
   for (const size of SIZES) for (const scheme of SCHEMES) {
     const { page: p, ctx, errors } = await open(browser, V4(), size, scheme);
     await mirrorReady(p);
     await p.waitForFunction(() => window.__TITI.persistState() !== 'unknown', null, { timeout: 5000 });
     await settings(p);
+    assert.match(await p.locator('[data-act="opensync"]').textContent(), /Cloud backup[\s\S]*only on this phone/);
+    await p.locator('[data-act="opensync"]').click(); await p.locator('[data-act="syncmore"]').click();
     await p.waitForFunction(() => /On/.test((document.querySelector('#prot-copy') || {}).textContent || ''), null, { timeout: 5000 });
-    const t = await p.locator('main').textContent();
-    assert.match(t, /Protection/);
+    const t = await p.locator('.sheet').textContent();
     assert.match(t, /Storage kept by the phone/);
     assert.match(t, /Safe copy on this phone[\s\S]*On/);
-    assert.match(t, /Shared list[\s\S]*Not set up/);
     assert.match(t, /No backup file yet/);
     assert.ok(await noOverflow(p));
     for (const b of await p.locator('main .setrow').all()) { const bx = await b.boundingBox(); assert.ok(bx.height >= 44); }
@@ -274,7 +275,7 @@ test('Safe copy is kept when the database already exists without its store, also
   await mirrorReady(p);
   await p.reload();
   await mirrorReady(p);
-  await settings(p);
+  await settings(p); await p.locator('[data-act="opensync"]').click(); await p.locator('[data-act="syncmore"]').click();
   await p.waitForFunction(() => /On/.test((document.querySelector('#prot-copy') || {}).textContent || ''), null, { timeout: 5000 });
   await p.evaluate(() => { localStorage.removeItem('titi-v1'); });
   await p.reload();
@@ -288,8 +289,8 @@ test('A damaged note about the last backup file does not break Settings, and the
   const { page: p, ctx, errors } = await open(browser, V4());
   for (const bad of ['5', '[1]', '{"backup":"x"}', '{"backup":1e999}']) {
     await p.evaluate((b) => localStorage.setItem('titi-meta', b), bad);
-    await p.reload(); await settings(p);
-    const t = await p.locator('main').textContent();
+    await p.reload(); await more(p);
+    const t = await p.locator('.sheet').textContent();
     assert.match(t, /No backup file yet/, bad);
     assert.doesNotMatch(t, /Invalid Date/);
   }
@@ -300,8 +301,8 @@ test('A damaged note about the last backup file does not break Settings, and the
   await p.evaluate(() => { localStorage.removeItem('titi-v1'); localStorage.removeItem('titi-meta'); });
   await p.reload();
   await p.waitForFunction(() => window.__TITI.state().history.length === 1, null, { timeout: 5000 });
-  await settings(p);
-  await p.waitForFunction(() => /Last file made/.test(document.querySelector('main').textContent), null, { timeout: 5000 });
+  await more(p);
+  await p.waitForFunction(() => /Last file made/.test(document.querySelector('.sheet').textContent), null, { timeout: 5000 });
   assert.deepEqual(errors, []);
   await ctx.close(); await browser.close();
 });

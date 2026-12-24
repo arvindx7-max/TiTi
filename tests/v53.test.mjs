@@ -41,7 +41,7 @@ const add = async (page, name, price, back) => {
   await page.locator('[data-act="addline"]').click();
   await page.fill('#alname', name);
   await page.fill('#alp', price);
-  if (back) await page.locator('#alback').check();
+  if (back) { await page.locator('#alback').check(); await page.fill('#alq', ''); }
   await page.locator('[data-act="alsave"]').click();
 };
 
@@ -78,4 +78,29 @@ test('v5.3 a till name made only of taste words matches only as the whole line',
   const c = [{ id: 'ta', words: ['hot spicy'] }];
   assert.equal(BILL.matchName('HOT & SPICY', c, {}).id, 'ta');
   assert.equal(BILL.matchName('TESTALPHA HOT SPICY', c, {}).id, null);
+});
+
+test('v5.3 a hand-made money-back line keeps its Remove button after saving; no till word is lost; Update is offered', async (t) => {
+  const browser = await launch('chromium');
+  t.after(() => browser.close());
+  const { page, errors } = await open(browser, { width: 390, height: 844 }, 'light');
+  await page.locator('[data-act="billtrip"]').click();
+  await page.locator('[data-act="typebill"]').click();
+  await add(page, 'testalpha', '2,58');
+  await add(page, 'testbeta', '1,29', true);
+  await page.fill('#billtotal', '1,29');
+  await page.locator('[data-act="savebill"]').click();
+  await page.locator('[data-act="day"]').first().waitFor();
+  if (!(await page.locator('[data-act="editbill"]').count())) await page.locator('[data-act="day"]').first().click();
+  await page.locator('[data-act="editbill"]').click();
+  assert.equal(await page.locator('[data-act="rmline"]').count(), 1);
+  const till = await page.evaluate(() => TILL['green-chilli']);
+  assert.ok(till.includes('chili_rot') && till.includes('hot_spicy'));
+  await page.evaluate(() => { window.__TITI.updateReady(); window.__TITI.updateReady(); });
+  assert.equal(await page.locator('#update').count(), 1);
+  const box = await page.locator('#update button').boundingBox();
+  assert.ok(box.height >= 44);
+  const sw = await (await page.request.get(server.url + 'sw.js')).text();
+  assert.match(sw, /cache: 'reload'/);
+  assert.deepEqual(errors, []);
 });

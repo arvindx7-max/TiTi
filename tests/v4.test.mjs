@@ -105,6 +105,8 @@ test('v4 German names show, switch off, and edit on the item', async (t) => {
   assert.ok(!/Testalpha/.test(await page.locator('[data-row="ta"]').innerText()));
 });
 
+async function openBackupSheet(p) { if (await p.locator('[data-act="opensync"]').count()) { await p.locator('[data-act="opensync"]').click(); await p.locator('[data-act="syncmore"]').click(); } await p.locator('[data-act="openbackup"]').click(); }
+
 test('v4 backup is locked: wrong passphrase fails, right one restores', async (t) => {
   const browser = await launch('chromium');
   t.after(() => browser.close());
@@ -115,7 +117,7 @@ test('v4 backup is locked: wrong passphrase fails, right one restores', async (t
   });
   assert.equal(r, null);
   await page.locator('[data-act="tab"][data-tab="settings"]').click();
-  await page.locator('[data-act="openbackup"]').click();
+  await openBackupSheet(page);
   await page.locator('[data-act="bkmake"]').click();
   await page.fill('#bpass', 'short'); await page.fill('#bpass2', 'short');
   await page.locator('[data-act="domake"]').click();
@@ -131,7 +133,7 @@ test('v4 backup is locked: wrong passphrase fails, right one restores', async (t
   assert.ok(!txt.includes('Test Item Alpha'), 'backup is not readable text');
   // change data, then restore
   await page.evaluate(() => { const s = window.__TITI.state(); s.items = s.items.filter((c) => c.id !== 'ta'); });
-  await page.locator('[data-act="openbackup"]').click();
+  await openBackupSheet(page);
   await page.locator('[data-act="bkrestore"]').click();
   await page.setInputFiles('#rfile', path);
   await page.fill('#rpass', 'wrong-passphrase');
@@ -150,7 +152,7 @@ test('v4 hostile backup files are refused', async (t) => {
   t.after(() => browser.close());
   const { page } = await open(browser);
   await page.locator('[data-act="tab"][data-tab="settings"]').click();
-  await page.locator('[data-act="openbackup"]').click();
+  await openBackupSheet(page);
   await page.locator('[data-act="bkrestore"]').click();
   await page.setInputFiles('#rfile', { name: 'x.titibackup', mimeType: 'application/json', buffer: Buffer.from('{"__proto__":{"polluted":1},"app":"titi","v":1,"it":10,"salt":"a","iv":"a","ct":"a"}') });
   await page.fill('#rpass', 'test-passphrase-only');
@@ -243,7 +245,7 @@ test('v4 review fixes: damaged file, skip updates total, passphrases cleared, ex
   t.after(() => browser.close());
   const { page } = await open(browser);
   await page.locator('[data-act="tab"][data-tab="settings"]').click();
-  await page.locator('[data-act="openbackup"]').click();
+  await openBackupSheet(page);
   await page.locator('[data-act="bkrestore"]').click();
   await page.setInputFiles('#rfile', { name: 'x.titibackup', mimeType: 'application/json', buffer: Buffer.from('{"app":"titi","v":1,"it":250000,"salt":"***","iv":"***","ct":"***"}') });
   await page.fill('#rpass', 'test-passphrase-only');
@@ -376,7 +378,7 @@ test('v4 review fixes 2: un-skipping updates the total, a second bad file clears
   await page.locator('[data-act="billback"]').click(); // v5.2: leaving a corrected, unsaved bill takes a second tap
   await page.locator('[data-act="billback"]').click();
   await page.locator('[data-act="settingsback"]').click();
-  await page.locator('[data-act="openbackup"]').click();
+  await openBackupSheet(page);
   await page.locator('[data-act="bkrestore"]').click();
   await page.setInputFiles('#rfile', { name: 'a.titibackup', mimeType: 'application/json', buffer: Buffer.from('{}') });
   await page.waitForFunction(() => /File chosen/.test(document.body.textContent));
