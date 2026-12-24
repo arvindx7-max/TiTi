@@ -141,7 +141,7 @@
       if (!ok) return 0;
       hit += ok;
     }
-    if (!real) return 0;
+    if (!real && !(parts.length > 1 && tokens.length === parts.length)) return 0;
     best = hit + (parts.length > 1 ? 5 * parts.length : 0) + Math.min(w.length, 12) / 20;
     return best;
   }

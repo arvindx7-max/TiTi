@@ -135,7 +135,9 @@ var ITEMS = [
   ['gummy-sweets', 'Gummy sweets', 'snacks', '', 'gummibaerchen fruchtgummi', ''], ['pretzel-sticks', 'Pretzel sticks', 'snacks', '', 'salzstangen', 'pretzel'], ['muesli-bars', 'Muesli bars', 'snacks', '', 'muesliriegel', ''],
   ['rice-cakes', 'Rice cakes', 'snacks', '', 'reiswaffeln', ''], ['dessert-cups', 'Dessert cups', 'snacks', '', 'dessert', ''],
   ['dip', 'Dip', 'pantry', '', 'dip', 'nachos-dip'], ['coleslaw', 'Coleslaw', 'pantry', '', 'krautsalat', 'cabbage'], ['marker', 'Marker', 'household', '', 'filzstift', 'generic-box'],
-  ['ramen-paste', 'Ramen paste', 'pantry', '', 'ramenpaste', 'generic-jar']
+  ['ramen-paste', 'Ramen paste', 'pantry', '', 'ramenpaste', 'generic-jar'],
+  ['burger-patties', 'Burger patties', 'meat', '', 'burgerpatties', 'chicken-mince'], ['vanilla-pod', 'Vanilla pod', 'pantry', '', 'vanilleschote', 'generic-jar'], ['pho-paste', 'Pho paste', 'pantry', '', 'phopaste', 'generic-jar'],
+  ['care-gel', 'Care gel', 'care', '', 'pflegegel', 'baby-lotion'], ['baileys', 'Baileys', 'liquor', '', 'bailey', 'whiskey'], ['dried-tomatoes', 'Dried tomatoes', 'pantry', '', '', 'tomatoes']
 ];
 
 // German display names (shown under the English name; the user can change them per item)
@@ -154,10 +156,13 @@ var TILL = {
 // more till words for items that already have some above
 (function (more) { for (var k in more) TILL[k] = TILL[k] ? TILL[k] + ' ' + more[k] : more[k]; })({
   'cheese-slices': 'gruenlaender gratinkaese', 'green-chilli': 'chili_rot', 'frozen-dumplings': 'maultaschen mault',
-  'dip': 'ganoush', 'coleslaw': 'cole_slaw krautsalat', 'marker': 'fasermaler', 'ramen-paste': 'ramen_paste',
-  'wraps': 'vollkorntortilla', 'yogurt': 'actimel', 'sweet-chilli-sauce': 'chilisauce', 'red-wine': 'zweigelt dornfelder merlot',
+  'coleslaw': 'cole_slaw krautsalat', 'marker': 'fasermaler', 'ramen-paste': 'ramen_paste',
+  'wraps': 'vollkorntortilla', 'yogurt': 'actimel', 'sweet-chilli-sauce': 'chilisauce', 
   'green-beans': 'prinzessbohnen', 'chicken-thighs': 'drumsticks', 'pasta-sauce': 'bolognese', 'trout': 'regenbogenforelle regenb_for',
-  'coffee': 'instant_kaffee', 'lemon-juice': 'zitronenwuerze', 'chocolate': 'nussini schokotafel', 'noodles': 'soba', 'cherry-tomatoes': 'minirispe'
+  'coffee': 'instant_kaffee', 'lemon-juice': 'zitronenwuerze', 'chocolate': 'nussini schokotafel', 'noodles': 'soba', 'cherry-tomatoes': 'minirispe',
+  'burger-patties': 'burgersty burger_patties', 'vanilla-pod': 'vanillestange', 'instant-noodles': 'cf_brathaehn spicy_carbonara', 'soup': 'oriental',
+  'care-gel': 'gel_universal', 'pho-paste': 'pho_paste', 'dip': 'ganoush remoulade', 'red-wine': 'zweigelt dornfelder merlot tuella_douro', 'baileys': 'bailey',
+  'dried-tomatoes': 'tomate_getrock getrocknete_tomaten', 'frozen-momos': 'dumpling_mit_kim', 'green-chilli': 'hot_spicy'
 });
 // Till words that show a line is something else than the item (word starts). Stops confident wrong matches.
 var NOT_TILL = {
@@ -167,6 +172,7 @@ var NOT_TILL = {
 };
 
 var DE = {
+  'burger-patties': 'Burger-Patties', 'vanilla-pod': 'Vanilleschote', 'pho-paste': 'Pho-Paste', 'care-gel': 'Pflegegel', 'baileys': 'Baileys', 'dried-tomatoes': 'Getrocknete Tomaten',
   'dip': 'Dip', 'coleslaw': 'Krautsalat', 'marker': 'Filzstift', 'ramen-paste': 'Ramenpaste',
   'tomatoes': 'Tomaten', 'onions': 'Zwiebeln', 'potatoes': 'Kartoffeln', 'coriander': 'Koriander',
   'cucumber': 'Gurke', 'broccoli': 'Brokkoli', 'lettuce': 'Salat', 'garlic': 'Knoblauch',

@@ -73,3 +73,9 @@ test('v5.3 money back by hand, a warning for the same bill, and no second copy o
     assert.deepEqual(errors, []);
   }
 });
+
+test('v5.3 a till name made only of taste words matches only as the whole line', () => {
+  const c = [{ id: 'ta', words: ['hot spicy'] }];
+  assert.equal(BILL.matchName('HOT & SPICY', c, {}).id, 'ta');
+  assert.equal(BILL.matchName('TESTALPHA HOT SPICY', c, {}).id, null);
+});
