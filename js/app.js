@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v5.2';
+  var VERSION = 'v5.3';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -185,6 +185,7 @@
     });
     ITEMS.forEach(function (r) {
       if (known.i.indexOf(r[0]) !== -1 || haveI[r[0]]) return;
+      if (s.items.some(function (x) { return norm(x.name) === norm(r[1]); })) return; // the user's own item stays, no second copy
       var sec = haveS[r[2]] ? r[2] : (haveS.other ? 'other' : s.secs[0].id);
       s.items.push({ id: r[0], name: r[1], sec: sec, alt: r[3], alias: r[4], pic: PIC_IDS.indexOf(r[0]) !== -1 ? r[0] : (r[5] || '') });
       haveI[r[0]] = 1;
@@ -669,13 +670,19 @@
   // ---------- v4: prices, bills, spending, backup ----------
   function eur(v) { try { return v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }); } catch (e) { return (Math.round(v * 100) / 100).toFixed(2) + ' EUR'; } }
   function cleanWords(s) { return String(s || '').replace(/[^A-Za-zÄÖÜäöüß ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function tillId(c) {
+    if (ITEMS.some(function (r) { return r[0] === c.id; })) return c.id;
+    var same = ITEMS.filter(function (r) { return norm(r[1]) === norm(c.name); })[0];
+    return same ? same[0] : c.id;
+  }
   function candidates() {
     return S.items.map(function (c) {
       var w = [cleanWords(c.name)], d = cleanWords(deOf(c));
       if (d) w.push(d);
       cleanWords(c.alias).split(' ').forEach(function (x) { if (x) w.push(x); });
-      (TILL[c.id] || '').split(' ').forEach(function (x) { if (x) w.push(cleanWords(x)); });
-      return { id: c.id, words: w.filter(Boolean), not: NOT_TILL[c.id] };
+      var key = tillId(c);
+      (TILL[key] || '').split(' ').forEach(function (x) { if (x) w.push(cleanWords(x)); });
+      return { id: c.id, words: w.filter(Boolean), not: NOT_TILL[key] };
     });
   }
   var BU = { pc: ['pc', 1], pack: ['pc', 1], kg: ['kg', 1], g: ['kg', 0.001], L: ['L', 1] };
@@ -744,6 +751,10 @@
       var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(b.date || '');
       if (!dm || b.date > ymd(new Date())) { say(dm ? 'The trip date cannot be in the future.' : 'Choose the date of the trip.'); return; }
       h.ts = Math.min(new Date(+dm[1], +dm[2] - 1, +dm[3], 12).getTime(), Date.now());
+      var sum = b.total != null ? b.total : b.sum, day = new Date(h.ts).toDateString(), mark = day + ' ' + sum;
+      if (b.dupOk !== mark && S.history.some(function (x) { return x.bill && new Date(x.ts).toDateString() === day && Math.abs(x.bill.total - sum) < 0.005; })) {
+        b.dupOk = mark; say('A bill with this date and total is already saved. Tap Save bill again to add it twice.'); return;
+      }
     }
     var planned = {}; if (!h.unplanned) h.items.forEach(function (x) { var id = tripIdOf(x); if (id) planned[id] = true; });
     var lines = [], n = 0;
@@ -835,7 +846,7 @@
     if (off.length) hd += '<div class="secl">' + (b.fresh || (h && h.unplanned) ? 'On the bill' : 'Not on your list') + ' (' + off.length + ')</div>' + off.map(lrow).join('');
     if (miss.length) hd += '<div class="secl">On your list, not found yet (' + miss.length + ')</div>' + miss.map(function (id) { var c = itemBy[id]; return '<div class="brow">' + pic(picOfItem(c)) + '<span class="tx"><span class="nm">' + esc(c.name) + '</span></span><button class="keep" data-act="findline" data-id="' + esc(id) + '">Find on bill</button></div>'; }).join('');
     if (on.length) hd += '<div class="secl">On your list (' + on.length + ')</div>' + on.map(lrow).join('');
-    if (oth.length) hd += '<div class="secl">Deposit and discounts</div>' + oth.map(function (l) { return '<div class="brow"><span class="tx"><span class="nm">' + esc(l.name || l.till) + '</span></span><b>' + esc(eur(l.price)) + '</b></div>'; }).join('');
+    if (oth.length) hd += '<div class="secl">Deposit and discounts</div>' + oth.map(function (l) { return '<div class="brow"><span class="tx"><span class="nm">' + esc(l.name || l.till) + '</span></span><b>' + esc(eur(l.price)) + '</b>' + (l.hand ? '<button class="keep" data-act="rmline" data-k="' + b.lines.indexOf(l) + '">Remove</button>' : '') + '</div>'; }).join('');
     return hd + '<button class="alt" data-act="addline" style="width:100%;display:block">Add a missing line</button><button class="alt" data-act="billagain" style="width:100%;display:block">' + (b.leave === 'again' ? 'Not saved yet. Tap again to go back' : 'Back') + '</button>' +
       '<div class="savebar"><button class="primary" data-act="savebill">Save bill' + (chk.length ? ' (' + chk.length + ' to check)' : '') + '</button></div></main>';
   }
@@ -854,6 +865,7 @@
     return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Add a bill line"><div class="top"><span class="serif tt">Add a missing line</span><button data-act="closesheet">Close</button></div>' +
       '<label class="fld">Name on the bill<input id="alname" maxlength="60" value="' + esc(sh.name) + '" placeholder="e.g. Test Item Alpha" autocomplete="off"></label>' +
       '<div class="two"><label class="fld">Quantity<input id="alq" inputmode="decimal" value="' + esc(sh.q) + '"></label><label class="fld">Price (EUR)<input id="alp" inputmode="decimal" value="' + esc(sh.p) + '"></label></div>' +
+      '<label class="chkline"><input id="alback" type="checkbox"' + (sh.back ? ' checked' : '') + '> Money back (Pfand or discount): subtract it</label>' +
       (sh.msg ? '<p class="syncmsg" role="alert">' + esc(sh.msg) + '</p>' : '') +
       '<p class="syncp">The price is what the whole line cost.</p><button class="primary" data-act="alsave">Add line</button></div>';
   }
@@ -1071,12 +1083,17 @@
     billtrip: function () { U.delTrip = null; U.sub = 'bill'; U.bill = { i: -1, fresh: true, date: '', step: 'input', shop: '', text: '', msg: '' }; },
     billback: function () { if (!mayLeave('back')) return; U.sub = 'history'; U.bill = null; U.sheet = null; },
     typebill: function () { var b = U.bill; if (!b) return; b.lines = []; b.total = null; b.sum = 0; b.ok = false; b.step = 'check'; b.typed = true; b.msg = ''; b.leave = ''; if (b.fresh && !b.date) b.date = ymd(new Date()); },
-    addline: function () { U.bill.leave = ''; U.sheet = { kind: 'addline', name: '', q: '1', p: '', msg: '' }; },
+    rmline: function (t) { U.bill.lines.splice(+t.dataset.k, 1); U.bill.touched = true; recheckBill(); },
+    addline: function () { U.bill.leave = ''; U.sheet = { kind: 'addline', name: '', q: '1', p: '', back: false, msg: '' }; },
     alsave: function () {
       var sh = U.sheet, b = U.bill, name = sh.name.trim(), q = decimal(sh.q), p = decimal(sh.p);
       if (!name) { sh.msg = 'Enter the name.'; return; }
       if (!(q > 0)) { sh.msg = 'Enter a quantity above zero.'; return; }
       if (!(p >= 0)) { sh.msg = 'Enter the price, for example 1,29.'; return; }
+      if (sh.back) {
+        b.lines.push({ till: name, name: name, qty: null, unit: null, price: -Math.round(p * 100) / 100, kind: 'discount', flags: [], hand: true });
+        b.touched = true; recheckBill(); U.sheet = null; return;
+      }
       b.lines.push(billLine({ name: name, qty: q, unit: q % 1 ? 'kg' : 'pc', price: Math.round(p * 100) / 100, kind: 'item', flags: [] }, candidates(), plannedIds(S.history[b.i])));
       b.touched = true; recheckBill(); U.sheet = null;
     },
@@ -1159,6 +1176,7 @@
   });
   app.addEventListener('change', function (e) {
     var t = e.target;
+    if (t.id === 'alback' && U.sheet) { U.sheet.back = t.checked; return; }
     if (t.dataset.qty) { var p = t.value.split('|'); S.sel[t.dataset.qty] = { q: parseFloat(p[0]), u: p[1] }; save(); render(); }
     else if (t.id === 'rfile' && U.backup) {
       var bk = U.backup, f = t.files && t.files[0], mine = (bk.pick = (bk.pick || 0) + 1);

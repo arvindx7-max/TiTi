@@ -7,12 +7,12 @@
   function r2(x) { return Math.round(x * 100) / 100; }
   var TOTAL_RE = /^(summe|gesamt|gesamtbetrag|endbetrag|zu zahlen|zahlbetrag|total)\b/;
   var SKIP_RE = /^(zwischensumme|subtotal|ec|karte|bar|girocard|visa|mastercard|maestro|rueckgeld|zahlung|mwst|ust|steuer|netto|brutto|ihr einkauf|vielen dank|bon|beleg|kasse|datum|uhrzeit|tel|www|steuernr|ust id)\b/;
-  var DEPOSIT_RE = /\b(pfand|leergut|einweg|mehrweg)\b/;
+  var DEPOSIT_RE = /\b(pfand|leergut|leerg|einweg|mehrweg)\b/;
   var DISCOUNT_RE = /\b(rabatt|coupon|gutschein|preisvorteil|aktion|sparen|nachlass)\b/;
   var VOID_RE = /\b(storno|void|korrektur)\b/;
   var NOISE = ['bio', 'frisch', 'frische', 'lose', 'stk', 'stueck', 'st', 'pck', 'pkg', 'pk', 'kg', 'g', 'ml', 'l', 'eur', 'x', 'ca', 'gr', 'kl', 'mini', 'maxi', 'xl'];
-  // price at the end of a line, e.g. "1,29 A", "1,29 EUR", "0,25-" (a minus behind the number)
-  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?\s*[a-c1-3*]?\s*$/i;
+  // price at the end of a line, e.g. "1,29 A", "1,29 A *", "1,29 EUR", "0,25-" (a minus behind the number)
+  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?\s*[a-c1-3]?\s*\*?\s*$/i;
   // "2 x 1,29" or "0,512 kg x 2,99 EUR/kg": the amount and the unit price, at the start of a line or after a name
   var QTY = /(\d+(?:[.,]\d+)?)\s*(kg|g|l|stk|st|stueck|pck)?\s*[x*]\s*(\d{1,4}[.,]\d{2})\s*(?:eur|€)?\s*(?:\/\s*(kg|l|stk|st|pck)\.?)?/i;
 
@@ -48,7 +48,7 @@
   function parseBill(text) {
     var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
     var lines = [], total = null, pending = null, names = [], prices = [], i;
-    var last = null, ahead = null; // the item on the line just above, and an amount line waiting for the item below
+    var last = null, dep = null, ahead = null; // the item on the line just above, and an amount line waiting for the item below
     function fits(it, a) { return Math.abs(r2(a.q * a.up) - it.price) <= 0.02; }
     function amount(it, a) { it.qty = a.q; it.unit = a.u; it.unitPrice = a.up; it.flags = it.flags.filter(function (f) { return f !== 'sum'; }); }
     function addItem(name, q, u, up, price, extra) {
@@ -60,8 +60,8 @@
       ahead = null; lines.push(l); pending = null; return l;
     }
     for (i = 0; i < raw.length; i++) {
-      var line = raw[i], n = norm(line), p = priceOf(line), q, above = last;
-      last = null;
+      var line = raw[i], n = norm(line), p = priceOf(line), q, above = last, back = dep;
+      last = null; dep = null;
       if (TOTAL_RE.test(n)) { if (p) total = Math.abs(p.v); if (total != null) break; continue; }
       if (SKIP_RE.test(n)) continue;
       if (p && VOID_RE.test(n)) {
@@ -71,11 +71,12 @@
         if (at >= 0) lines.splice(at, 1);
         pending = null; continue;
       }
-      if (p && DEPOSIT_RE.test(n)) { lines.push({ raw: line, name: 'Deposit', qty: null, unit: null, unitPrice: null, price: r2(p.v), kind: 'deposit', flags: [] }); pending = null; continue; }
+      if (p && DEPOSIT_RE.test(n)) { lines.push({ raw: line, name: 'Deposit', qty: null, unit: null, unitPrice: null, price: r2(p.v), kind: 'deposit', flags: [] }); pending = null; dep = p.v; continue; }
       if (p && p.v < 0) { lines.push({ raw: line, name: tidy(line.slice(0, p.at)) || 'Discount', qty: null, unit: null, unitPrice: null, price: r2(p.v), kind: 'discount', flags: [] }); pending = null; continue; }
       if (p && DISCOUNT_RE.test(n)) { lines.push({ raw: line, name: tidy(line.slice(0, p.at)), qty: null, unit: null, unitPrice: null, price: r2(-Math.abs(p.v)), kind: 'discount', flags: [] }); pending = null; continue; }
       q = qtyOf(line);
       if (q && q.at === 0) {
+        if (back != null && Math.abs(Math.abs(back) - r2(q.q * q.up)) <= 0.02) continue; // the count under a deposit line
         // "3 Stk x 1,25" or "0,756 kg x 1,29 EUR/kg": never an item of its own. It belongs to the item printed
         // just above it (when the sum fits), to the item that follows, or to a name without a price before it.
         var t2 = priceOf(line.slice(q.len)), cost = t2 ? t2.v : r2(q.q * q.up);
@@ -121,7 +122,7 @@
     return e + (la - i) + (lb - j) <= 1;
   }
   // Colours, tastes and pack words say nothing about which item it is: they never match on their own.
-  var WEAK = ['weiss', 'rot', 'rote', 'gelb', 'gruen', 'braun', 'schwarz', 'hell', 'dunkel', 'hot', 'spicy', 'scharf', 'mild', 'suess', 'sauer', 'natur', 'classic', 'original', 'gross', 'klein', 'fein', 'zart', 'creme', 'gesalzen', 'mit', 'und', 'the', 'and'];
+  var WEAK = ['weiss', 'rot', 'rote', 'gelb', 'gruen', 'braun', 'schwarz', 'hell', 'dunkel', 'hot', 'spicy', 'scharf', 'mild', 'suess', 'sauer', 'natur', 'classic', 'original', 'gross', 'klein', 'fein', 'zart', 'creme', 'gesalzen', 'mit', 'und', 'the', 'and', 'tafel'];
   // cut: words the till shortened with a dot ("Champ."), which may stand for the start of a longer word.
   function wordScore(tokens, w, cut) {
     var parts = w.split(' '), hit = 0, best = 0, k, t, real = false;
