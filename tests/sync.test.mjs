@@ -274,8 +274,11 @@ test('v5.3 code is confirmed once, a fresh Home Screen icon restores, a file res
   const dl = a.waitForEvent('download');
   await a.locator('[data-act="domake"]').click();
   const file = await (await dl).path();
-  await a.evaluate(async () => { window.__TITI.apply([{ key: 'learn:testalpha', v: 'milk' }]); await window.TITI_SYNC.now(); window.__TITI.state().learn.testbeta = 'milk'; do { await window.TITI_SYNC.now(); await new Promise((r) => setTimeout(r, 100)); } while (window.TITI_SYNC.info().pending || window.TITI_SYNC.info().state !== 'ok'); });
-  await a.waitForTimeout(1500);
+  // wait until both new records have really arrived at the server (now() returns at once while a send is running)
+  const sent = fs.docs.size;
+  await a.evaluate(() => { window.__TITI.apply([{ key: 'learn:testalpha', v: 'milk' }]); window.__TITI.state().learn.testalpha = 'milk'; window.__TITI.state().learn.testbeta = 'milk'; });
+  for (let n = 0; n < 100 && fs.docs.size < sent + 2; n++) { await a.evaluate(() => window.TITI_SYNC.now()); await a.waitForTimeout(100); }
+  assert.equal(fs.docs.size, sent + 2);
   const before = fs.docs.size;
 
   // a new icon opens on the welcome screen and gets everything back
@@ -302,7 +305,7 @@ test('v5.3 code is confirmed once, a fresh Home Screen icon restores, a file res
   assert.equal(await a.evaluate(() => window.TITI_SYNC.on()), false);
   await a.waitForTimeout(1500);
   assert.equal(fs.docs.size, before);
-  await a.locator('[data-act="syncjoin"]').click(); await a.waitForSelector('.syncst');
+  await a.locator('[data-act="syncjoin"]').click(); await a.waitForSelector('.syncst:has-text("Synced")');   // the card shows "Syncing" before the data has arrived
   assert.equal(await a.evaluate(() => window.__TITI.state().learn.testbeta), 'milk');
   assert.deepEqual(a.errors, []); assert.deepEqual(b.errors, []);
 });
