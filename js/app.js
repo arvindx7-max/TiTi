@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v5.3';
+  var VERSION = 'v6';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -168,7 +168,7 @@
   function fresh() {
     return { v: 1, secs: SECTIONS.map(function (s) { return { id: s[0], name: s[1], pic: s[2] }; }),
       items: ITEMS.map(function (r) { return { id: r[0], name: r[1], sec: r[2], alt: r[3], alias: r[4], pic: PIC_IDS.indexOf(r[0]) !== -1 ? r[0] : (r[5] || '') }; }),
-      sel: {}, picked: {}, history: [], mode: { pizza: 'ready', burger: 'ready' }, mealAdded: {}, unmatched: [], learn: {}, pref: { de: true } };
+      sel: {}, picked: {}, history: [], mode: { pizza: 'ready', burger: 'ready' }, mealAdded: {}, meals: [], unmatched: [], learn: {}, pref: { de: true } };
   }
   // New built-in sections and items (added in later versions) are merged into saved data once; deleted or edited ones are never touched.
   function mergeCatalogue(s) {
@@ -192,6 +192,17 @@
     });
     s.known = { s: SECTIONS.map(function (r) { return r[0]; }), i: ITEMS.map(function (r) { return r[0]; }) };
   }
+  // The user's own meals and changes to built-in ones. A record is never removed: deleting marks it, "reset" brings a built-in back.
+  function cleanMeal(r) {
+    if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(r.id)) return null;
+    var ids = function (a) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string'; }).slice(0, 100) : []; };
+    var m = { id: r.id };
+    if (r.del) { m.del = true; return m; }
+    if (r.reset) { m.reset = true; return m; }
+    m.name = String(r.name || '').slice(0, 60); m.pic = PIC_IDS.indexOf(r.pic) !== -1 ? r.pic : ''; m.two = !!r.two;
+    m.rest = ids(r.rest); m.scratch = ids(r.scratch); m.ready = ids(r.ready);
+    return m;
+  }
   var NEEDREC, FRESH;
   function load() {
     var s = null;
@@ -204,6 +215,7 @@
     mergeCatalogue(s);
     s.schema = 2;
     s.sel = s.sel || {}; s.picked = s.picked || {}; s.history = s.history || []; s.mode = s.mode || { pizza: 'ready', burger: 'ready' }; s.mealAdded = s.mealAdded || {}; s.unmatched = s.unmatched || []; s.learn = s.learn || {}; s.pref = s.pref || { de: true };
+    s.meals = (Array.isArray(s.meals) ? s.meals : []).map(cleanMeal).filter(Boolean);
     return s;
   }
   function save(quiet) {
@@ -423,20 +435,103 @@
     return h;
   }
   function modeOf(m) { return S.mode[m.id] || (m.modes.length ? m.modes[m.modes.length - 1].id : ''); }
+  function mealRec(id) { for (var i = 0; i < S.meals.length; i++) if (S.meals[i].id === id) return S.meals[i]; return null; }
+  function putMeal(r) { var i = indexOfId(S.meals, r.id); if (i < 0) S.meals.push(r); else S.meals[i] = r; }
+  function builtMeal(id) { return MEALS.filter(function (m) { return m.id === id; })[0] || null; }
+  function fromRec(r, base) {
+    var two = base && base.modes.length ? base.modes : null;
+    return { id: r.id, name: r.name, pic: r.pic || autoPic(r.name) || 'generic-basket', own: !base, rest: r.rest,
+      modeLabel: base && base.modeLabel || 'Make it or buy it',
+      modes: r.two ? [{ id: 'scratch', label: two ? two[0].label : 'From scratch', title: two ? two[0].title : 'From scratch', ids: r.scratch },
+                      { id: 'ready', label: two ? two[1].label : 'Ready bought', title: two ? two[1].title : 'Ready bought', ids: r.ready }] : [] };
+  }
+  function allMeals() {
+    var own = S.meals.filter(function (r) { return !r.del && !r.reset && !builtMeal(r.id); }).sort(function (a, b) { return a.id < b.id ? 1 : -1; }).map(function (r) { return fromRec(r, null); });
+    return own.concat(MEALS.map(function (m) { var r = mealRec(m.id); return !r || r.reset ? m : r.del ? null : fromRec(r, m); }).filter(Boolean));
+  }
+  function mealById(id) { return allMeals().filter(function (m) { return m.id === id; })[0] || null; }
+  // An ingredient is found by its id, or by the built-in name when the user has an own item of that name.
+  function resolve(id) {
+    if (itemBy[id]) return id;
+    var row = ITEMS.filter(function (r) { return r[0] === id; })[0]; if (!row) return null;
+    var same = S.items.filter(function (c) { return norm(c.name) === norm(row[1]); })[0]; return same ? same.id : null;
+  }
+  function found(ids) { return ids.map(resolve).filter(function (x, k, a) { return x && a.indexOf(x) === k; }); }
   function names(ids) { return ids.map(function (i) { return itemBy[i] ? itemBy[i].name : ''; }).filter(Boolean).join(', '); }
   function viewMeals() {
-    var h = viewPageHead('Meals').replace('data-act="back"', 'data-act="gohome"') + '<main>';
-    MEALS.forEach(function (m) {
+    var ed = !!U.mealEdit;
+    var h = viewPageHead('Meals').replace('data-act="back"', 'data-act="gohome"').replace('<span class="spacer"></span>', '<div class="pair"><button class="rbtn' + (ed ? ' on' : '') + '" data-act="mealedit" aria-pressed="' + ed + '" aria-label="' + (ed ? 'Finish editing' : 'Edit meals') + '">' + I.pencil + '</button><button class="rbtn" data-act="mealadd" aria-label="New meal">' + I.plus + '</button></div>') + '<main>';
+    var list = allMeals();
+    list.forEach(function (m) {
       var md = m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null;
-      var ids = (md ? md.ids : []).concat(m.rest).filter(function (i) { return itemBy[i]; });
-      h += '<div class="mcard"><div class="h">' + pic(m.pic) + '<div><div class="serif n">' + esc(m.name) + '</div><div class="c">' + ids.length + ' items</div></div></div>';
+      var ids = found((md ? md.ids : []).concat(m.rest));
+      h += '<div class="mcard"><div class="h">' + pic(m.pic) + '<div><div class="serif n">' + esc(m.name) + '</div><div class="c">' + countWord(ids.length) + (m.own ? ' · your meal' : '') + '</div></div></div>';
       if (m.modes.length) h += '<div class="seg" role="group" aria-label="' + esc(m.modeLabel) + '">' + m.modes.map(function (x) { return '<button data-act="mode" data-meal="' + m.id + '" data-mode="' + x.id + '" aria-pressed="' + (md.id === x.id) + '">' + esc(x.label) + '</button>'; }).join('') + '</div>';
-      h += '<div class="d">' + (md ? '<b>' + esc(md.title) + '</b>' + esc(names(md.ids)) : '') + '<b>' + (md ? 'Rest of the ingredients' : 'Ingredients') + '</b>' + esc(names(m.rest)) + '</div>';
+      h += '<div class="d">' + (md ? '<b>' + esc(md.title) + '</b>' + esc(names(found(md.ids))) : '') + '<b>' + (md ? 'Rest of the ingredients' : 'Ingredients') + '</b>' + esc(names(found(m.rest))) + '</div>';
       var mine = mealIds(m).length;
-      if (mine) h += '<button class="primary undo' + (U.armMeal === m.id ? ' armed' : '') + '" data-act="rmmeal" data-meal="' + m.id + '">' + (U.armMeal === m.id ? (mealOnly(m).length ? 'Tap again to remove ' + countWord(mealOnly(m).length) : 'Tap again · items stay, another meal needs them') : 'Added · tap to remove') + '</button></div>';
+      if (ed) h += '<div class="mtools"><button class="primary" data-act="mealopen" data-meal="' + m.id + '" aria-label="Edit ' + esc(m.name) + '">Edit</button><button class="del' + (U.armDel === m.id ? ' arm' : '') + '" data-act="mealdel" data-meal="' + m.id + '">' + (U.armDel === m.id ? 'Tap again to delete “' + esc(m.name) + '”' : 'Delete “' + esc(m.name) + '”') + '</button></div></div>';
+      else if (mine) h += '<button class="primary undo' + (U.armMeal === m.id ? ' armed' : '') + '" data-act="rmmeal" data-meal="' + m.id + '">' + (U.armMeal === m.id ? (mealOnly(m).length ? 'Tap again to remove ' + countWord(mealOnly(m).length) : 'Tap again · items stay, another meal needs them') : 'Added · tap to remove') + '</button></div>';
       else h += '<button class="primary" data-act="addmeal" data-meal="' + m.id + '">Add ' + esc(m.name) + ' to Shop</button></div>';
     });
+    if (!list.length) h += '<div class="empty">' + pic('generic-bag') + 'No meals. Tap + to add one.</div>';
+    if (ed && S.meals.some(function (r) { return r.del && builtMeal(r.id); })) h += '<button class="alt" data-act="mealback">Bring back deleted built-in meals</button>';
     return h + '</main>';
+  }
+
+  // ---------- meal editor and ingredient picker ----------
+  function openMeal(m) {
+    var two = !!(m && m.modes.length);
+    U.sheet = { kind: 'meal', id: m ? m.id : null, name: m ? m.name : '', pic: m ? (mealRec(m.id) && mealRec(m.id).pic !== undefined ? mealRec(m.id).pic : m.pic) : '', two: two,
+      rest: m ? found(m.rest) : [], scratch: two ? found(m.modes[0].ids) : [], ready: two ? found(m.modes[1].ids) : [], way: 'scratch', step: 'edit', list: 'rest', sec: '', pq: '', allPics: false };
+  }
+  function mealPic(sh) { return sh.pic || autoPic(sh.name) || 'generic-basket'; }
+  var LIST_NAME = { scratch: 'From scratch', ready: 'Ready bought' };
+  function listName(sh, k) { return LIST_NAME[k] || (sh.two ? 'Needed both ways' : 'Ingredients'); }
+  function ingRows(sh, k) {
+    var h = '<div class="lbl"><span>' + listName(sh, k) + ' (' + sh[k].length + ')</span></div>';
+    sh[k].forEach(function (id) { var c = itemBy[id]; if (c) h += '<div class="brow">' + pic(picOfItem(c)) + '<span class="tx"><span class="nm">' + esc(c.name) + '</span></span><button class="xbtn" data-act="ingrm" data-l="' + k + '" data-id="' + esc(id) + '" aria-label="Remove ' + esc(c.name) + '">×</button></div>'; });
+    return h + '<button class="alt addto" data-act="ingadd" data-l="' + k + '">+ Add to ' + listName(sh, k) + '</button>';
+  }
+  function pickRow(sh, c, showSec) {
+    var on = sh[sh.list].indexOf(c.id) !== -1, sec = showSec && secBy[c.sec] ? secBy[c.sec].name : '';
+    return '<button class="brow" data-act="ingtoggle" data-id="' + esc(c.id) + '" aria-pressed="' + on + '">' + pic(picOfItem(c)) + '<span class="tx"><span class="nm">' + esc(c.name) + '</span>' + (sec ? '<small>' + esc(sec) + '</small>' : '') + '</span><span class="pmark' + (on ? ' on' : '') + '" aria-hidden="true">' + (on ? '✓' : '+') + '</span></button>';
+  }
+  function newItemSec(sh) { return sh.sec || guessSec(sh.pq) || (secBy.other ? 'other' : S.secs[0].id); }
+  function mealResults(sh) {
+    var q = sh.pq.trim();
+    if (q) {
+      var rs = S.items.filter(function (c) { return matches(c, q); }), h = rs.slice(0, 30).map(function (c) { return pickRow(sh, c, true); }).join('');
+      if (rs.length > 30) h += '<p class="syncp">Type more letters to see the rest.</p>';
+      if (!S.items.some(function (c) { return norm(c.name) === norm(q) || (deOf(c) && norm(deOf(c)) === norm(q)); })) h += '<button class="alt addto" data-act="ingnew">+ Add “' + esc(q) + '” to ' + esc(secBy[newItemSec(sh)].name) + '</button>';
+      return h;
+    }
+    if (sh.sec && secBy[sh.sec]) return secItems(sh.sec).map(function (c) { return pickRow(sh, c, false); }).join('') || '<p class="syncp">No items in this section yet.</p>';
+    return '<div class="lbl"><span>Or browse a section</span></div><div class="sgrid">' + S.secs.map(function (s) {
+      var n = sh[sh.list].filter(function (id) { return itemBy[id] && itemBy[id].sec === s.id; }).length;
+      return '<button data-act="ingsec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span>' + esc(s.name) + '</span>' + (n ? '<b>' + n + '</b>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  function viewMealSheet(sh) {
+    var open = function (label) { return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="' + esc(label) + '">'; };
+    if (sh.step === 'pick') {
+      var title = sh.sec && secBy[sh.sec] ? secBy[sh.sec].name : listName(sh, sh.list);
+      return open(title).replace('data-act="closesheet"', 'data-act="ingdone"') + '<div class="top"><span class="serif tt">' + esc(title) + '</span><button data-act="ingdone">Done · ' + sh[sh.list].length + '</button></div>' +
+        (sh.sec ? '<button class="alt allsec" data-act="ingsec" data-id="">← All sections</button>' : '') +
+        '<label class="fld">Search all sections<input id="mq" type="search" maxlength="60" value="' + esc(sh.pq) + '" placeholder="Type a name, English or German" autocomplete="off" autocapitalize="off"></label><div id="mres">' + mealResults(sh) + '</div></div>';
+    }
+    var t = sh.id ? 'Edit meal' : 'New meal';
+    var sg = [mealPic(sh)].concat(suggest(sh.name, false), ['generic-basket', 'pizza', 'burger', 'taco', 'burrito', 'egg-puff']).filter(function (p, k, a) { return a.indexOf(p) === k; }).slice(0, 6);
+    var h = open(t) + '<div class="top"><span class="serif tt">' + t + '</span><button data-act="closesheet">Cancel</button></div>' +
+      '<div class="prev"><span class="big" id="bigpic">' + pic(mealPic(sh)) + '</span><label class="fld">Name<input id="mname" value="' + esc(sh.name) + '" maxlength="60" placeholder="e.g. Sunday soup" autocomplete="off"></label></div>' +
+      '<div class="lbl"><span>Picture</span></div><div class="pgrid sugg">' + sg.map(function (p) { return '<button data-act="setpic" data-pic="' + p + '" aria-pressed="' + (mealPic(sh) === p) + '" aria-label="Picture ' + p.replace(/-/g, ' ') + '">' + pic(p) + '</button>'; }).join('') + '</div>' +
+      '<button class="lnk" data-act="mealpics" aria-expanded="' + sh.allPics + '">' + (sh.allPics ? 'Hide all pictures' : 'All pictures') + '</button>';
+    if (sh.allPics) h += '<div class="fld"><label><input id="psearch" type="search" value="' + esc(sh.pq) + '" placeholder="Search pictures" aria-label="Search pictures" autocomplete="off" autocapitalize="off"></label></div><div class="pgrid" id="pgrid">' + gridHtml(sh) + '</div>';
+    h += '<button class="brow tworow" data-act="mealtwo" role="switch" aria-checked="' + sh.two + '"><span class="tx"><span class="nm">Make it or buy it</span><small>Two ways to get the base</small></span><span class="tsw" aria-hidden="true"><i></i></span></button>';
+    if (sh.two) h += '<div class="seg" role="group" aria-label="Which way to fill">' + ['scratch', 'ready'].map(function (k) { return '<button data-act="mealway" data-l="' + k + '" aria-pressed="' + (sh.way === k) + '">' + LIST_NAME[k] + '</button>'; }).join('') + '</div>' + ingRows(sh, sh.way);
+    h += ingRows(sh, 'rest');
+    var ok = sh.name.trim() && (sh.rest.length || (sh.two && (sh.scratch.length || sh.ready.length)));
+    h += '<button class="primary" data-act="mealsave" id="mealsavebtn"' + (ok ? '' : ' disabled') + '>Save meal</button>';
+    return h + '</div>';
   }
   var DAYF = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
   function h_sub(d) { return d.bill || d.shop ? tripSub(d) : ''; }
@@ -562,6 +657,7 @@
     if (U.confirmRm) { var n = selIds().filter(function (c) { return S.picked[c.id]; }).length; return '<button class="scrim" data-act="rmcancel" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Remove ticked items"><div class="top"><span class="serif tt">Remove ' + n + (n === 1 ? ' item' : ' items') + '?</span><button data-act="rmcancel">Cancel</button></div><p style="margin:4px 0 0;color:var(--text2);font-size:16px;line-height:1.4">They come off this week\'s list. They are not logged to History and stay in the catalogue.</p><button class="primary dangerbtn" data-act="rmconfirm">Remove ' + n + (n === 1 ? ' item' : ' items') + '</button></div>'; }
     var sh = U.sheet; if (!sh) return '';
     if (sh.kind === 'sync') return viewSync(sh);
+    if (sh.kind === 'meal') return viewMealSheet(sh);
     if (sh.kind === 'pasttrip') return viewPastTrip(sh);
     if (sh.kind === 'line' && U.bill) return viewLineSheet(sh);
     if (sh.kind === 'find' && U.bill) return viewFindSheet(sh);
@@ -1012,7 +1108,7 @@
   var ACT = {
     clearq: function () { U.query = ''; U.focusQ = true; },
     clearpq: function () { if (U.sheet) { U.sheet.pq = ''; U.focusP = true; } },
-    tab: function (t) { U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.sub = U.tab === 'settings' && U.bill && U.bill.step === 'check' ? 'bill' : null; U.histEdit = false; U.delTrip = null; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
+    tab: function (t) { U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.mealEdit = false; U.armDel = null; U.sub = U.tab === 'settings' && U.bill && U.bill.step === 'check' ? 'bill' : null; U.histEdit = false; U.delTrip = null; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
     back: function () { if (U.section) { U.section = null; U.editing = false; } },
     openhist: function () { U.sub = 'history'; U.openDay = -1; U.histEdit = false; U.delTrip = null; },
     histedit: function () { U.histEdit = !U.histEdit; U.delTrip = null; },
@@ -1049,9 +1145,41 @@
     again: function (t) { var d = S.history[+t.dataset.i], n = 0; d.items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); U.tab = 'shop'; say(n ? 'Added ' + n + ' items to Shop' : 'Those items are already on the list'); },
     day: function (t) { U.delTrip = null; var i = +t.dataset.i; U.openDay = U.openDay === i ? -1 : i; },
     mode: function (t) { U.armMeal = null; S.mode[t.dataset.meal] = t.dataset.mode; save(); },
+    mealedit: function () { U.mealEdit = !U.mealEdit; U.armDel = null; U.armMeal = null; },
+    mealadd: function () { U.armDel = null; openMeal(null); },
+    mealopen: function (t) { U.armDel = null; var m = mealById(t.dataset.meal); if (m) openMeal(m); },
+    mealdel: function (t) {
+      var id = t.dataset.meal; if (U.armDel !== id) { U.armDel = id; return; }
+      U.armDel = null; putMeal({ id: id, del: true }); delete S.mealAdded[id]; save(); say('Meal deleted. Items already on the list stay.');
+    },
+    mealback: function () { S.meals.forEach(function (r) { if (r.del && builtMeal(r.id)) putMeal({ id: r.id, reset: true }); }); save(); },
+    mealpics: function () { var sh = U.sheet; sh.allPics = !sh.allPics; sh.pq = ''; },
+    mealtwo: function () {
+      var sh = U.sheet; sh.two = !sh.two;
+      // switched off: what was "from scratch" joins the one list, so nothing disappears unseen
+      if (!sh.two) { sh.moved = sh.scratch.filter(function (x) { return sh.rest.indexOf(x) === -1; }); sh.rest = sh.rest.concat(sh.moved); }
+      else if (sh.moved) { sh.rest = sh.rest.filter(function (x) { return sh.moved.indexOf(x) === -1; }); sh.moved = null; }
+    },
+    mealway: function (t) { U.sheet.way = t.dataset.l; },
+    ingadd: function (t) { var sh = U.sheet; sh.step = 'pick'; sh.list = t.dataset.l; sh.sec = ''; sh.pq = ''; },
+    ingdone: function () { var sh = U.sheet; sh.step = 'edit'; sh.pq = ''; sh.sec = ''; },
+    ingsec: function (t) { U.sheet.sec = t.dataset.id; U.sheet.pq = ''; },
+    ingtoggle: function (t) { var l = U.sheet[U.sheet.list], i = l.indexOf(t.dataset.id); if (i === -1) l.push(t.dataset.id); else l.splice(i, 1); },
+    ingrm: function (t) { var sh = U.sheet, l = sh[t.dataset.l], i = l.indexOf(t.dataset.id); if (i !== -1) l.splice(i, 1); },
+    ingnew: function () {
+      var sh = U.sheet, name = sh.pq.trim(); if (!name) return;
+      var rec = { id: uid('i'), name: name, de: '', alias: '', sec: newItemSec(sh), alt: '', pic: autoPic(name) || '', auto: true };
+      S.items.push(rec); noteUnmatched(name, false); index(); save(); sh[sh.list].push(rec.id); sh.pq = '';
+    },
+    mealsave: function () {
+      var sh = U.sheet, name = sh.name.trim(); if (!name) return;
+      var id = sh.id || uid('m');
+      putMeal(cleanMeal({ id: id, name: name, pic: sh.pic, two: sh.two, rest: sh.rest, scratch: sh.two ? sh.scratch : [], ready: sh.two ? sh.ready : [] }));
+      save(); U.sheet = null; say('Saved');
+    },
     addmeal: function (t) {
-      var m = MEALS.filter(function (x) { return x.id === t.dataset.meal; })[0], md = m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null;
-      var all = (md ? md.ids : []).concat(m.rest).filter(function (i) { return itemBy[i]; }), had = {}; all.forEach(function (i) { had[i] = !!S.sel[i]; });
+      var m = mealById(t.dataset.meal); if (!m) return; var md = m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null;
+      var all = found((md ? md.ids : []).concat(m.rest)), had = {}; all.forEach(function (i) { had[i] = !!S.sel[i]; });
       var n = addMany(all), owned = (S.mealAdded[m.id] || []).filter(function (i) { return S.sel[i]; });
       all.forEach(function (i) { var other = Object.keys(S.mealAdded).some(function (k) { return k !== m.id && S.mealAdded[k].indexOf(i) !== -1; }); if ((!had[i] || other) && owned.indexOf(i) === -1) owned.push(i); });
       if (owned.length) S.mealAdded[m.id] = owned; save(); U.tab = 'shop'; U.editing = false; say(n ? n + ' items added to Shop' : 'Everything is already on the list');
@@ -1209,8 +1337,8 @@
     var scroller = app.querySelector('main'), top = scroller ? scroller.scrollTop : 0, sheetEl = app.querySelector('.sheet'), stop = sheetEl ? sheetEl.scrollTop : 0, before = U.sheet;
     var how = t.dataset.act; if (U.bill && how !== 'billback' && how !== 'billagain') U.bill.leave = '';
     f(t); render();
-    var m2 = app.querySelector('main'); if (m2 && ['toggle', 'pick', 'mode', 'day', 'selall', 'unit', 'setpic', 'delsheet', 'rmmeal', 'rmconfirm'].indexOf(t.dataset.act) !== -1) m2.scrollTop = top;
-    var s2 = app.querySelector('.sheet'); if (s2 && sheetEl && U.sheet === before) s2.scrollTop = stop;
+    var m2 = app.querySelector('main'); if (m2 && ['toggle', 'pick', 'mode', 'day', 'selall', 'unit', 'setpic', 'delsheet', 'rmmeal', 'rmconfirm', 'mealdel', 'mealback'].indexOf(t.dataset.act) !== -1) m2.scrollTop = top;
+    var s2 = app.querySelector('.sheet'); if (s2 && sheetEl && U.sheet === before && ['ingadd', 'ingdone', 'ingsec'].indexOf(how) === -1) s2.scrollTop = stop;
   });
   app.addEventListener('change', function (e) {
     var t = e.target;
@@ -1258,6 +1386,11 @@
       var ub = document.getElementById('unitsblk'); if (ub && sh.kind === 'item') ub.innerHTML = unitsBlock(sh);
       var b = document.getElementById('savebtn'); if (b) b.disabled = !sh.name.trim();
     } else if (t.id === 'psearch' && U.sheet) { U.sheet.pq = t.value; var pc = document.getElementById('pclr'); if (pc) pc.hidden = !t.value; var g = document.getElementById('pgrid'); if (g) g.innerHTML = gridHtml(U.sheet); }
+    else if (t.id === 'mname' && U.sheet) {
+      U.sheet.name = t.value; var mb = document.getElementById('bigpic'); if (mb) mb.innerHTML = pic(mealPic(U.sheet));
+      var sv = document.getElementById('mealsavebtn'), ms = U.sheet; if (sv) sv.disabled = !(ms.name.trim() && (ms.rest.length || (ms.two && (ms.scratch.length || ms.ready.length))));
+    }
+    else if (t.id === 'mq' && U.sheet) { U.sheet.pq = t.value; var mr = document.getElementById('mres'); if (mr) mr.innerHTML = mealResults(U.sheet); }
     else if (t.id === 'salt' && U.sheet) U.sheet.alt = t.value;
     else if (t.id === 'sde' && U.sheet) U.sheet.de = t.value;
     else if (t.id === 'swords' && U.sheet) U.sheet.words = t.value;
@@ -1303,6 +1436,7 @@
     Object.keys(S.picked).forEach(function (k) { if (S.picked[k]) r['picked:' + k] = true; });
     Object.keys(S.mealAdded).forEach(function (k) { r['meal:' + k] = S.mealAdded[k]; });
     Object.keys(S.mode).forEach(function (k) { r['mode:' + k] = S.mode[k]; });
+    S.meals.forEach(function (m) { r['mymeal:' + m.id] = m; });
     S.history.forEach(function (h) { r['hist:' + h.ts] = h; });
     Object.keys(S.learn).forEach(function (k) { r['learn:' + k] = S.learn[k]; });
     r.pref = S.pref;
@@ -1323,6 +1457,8 @@
       else if (kind === 'picked') { if (v) S.picked[id] = true; else delete S.picked[id]; }
       else if (kind === 'meal') { if (Array.isArray(v)) S.mealAdded[id] = v; else delete S.mealAdded[id]; }
       else if (kind === 'mode') { if (typeof v === 'string') S.mode[id] = v; }
+      // never removed by a null: a phone on an older version does not know these records and would otherwise delete them
+      else if (kind === 'mymeal') { var mm = cleanMeal(v); if (mm && mm.id === id) putMeal(mm); }
       else if (kind === 'learn') { if (typeof v === 'string') S.learn[id] = v; else delete S.learn[id]; }
       else if (kind === 'pref') { if (v && typeof v === 'object') S.pref = { de: v.de !== false }; }
       else if (kind === 'hist') { var ts = +id; S.history = S.history.filter(function (h) { return h.ts !== ts; }); if (v && typeof v === 'object') S.history.push(v); }
@@ -1365,5 +1501,5 @@
       document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () { /* offline */ }); });
     }).catch(function () { /* offline support is optional */ });
   }
-  window.__TITI = { version: VERSION, updateReady: updateReady, mirrorGet: mirrorGet, setMeta: setMeta, persistState: function () { return PERSIST; }, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec, records: toRecords, apply: applyMany };
+  window.__TITI = { version: VERSION, applyMany: applyMany, updateReady: updateReady, mirrorGet: mirrorGet, setMeta: setMeta, persistState: function () { return PERSIST; }, state: function () { return S; }, autoPic: autoPic, autoUnits: autoUnits, guessSec: guessSec, records: toRecords, apply: applyMany };
 })();

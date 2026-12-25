@@ -79,6 +79,11 @@ var ITEMS = [
   ['baby-spoon', 'Baby spoons', 'baby', '', 'babyloeffel'], ['teether', 'Teether', 'baby', '', 'beissring zahnungshilfe'], ['baby-toothbrush', 'Baby toothbrush', 'baby', '', 'babyzahnbuerste'],
   ['cotton-buds', 'Cotton buds', 'household', '', 'wattestaebchen'], ['sanitiser', 'Hand sanitiser', 'household', '', 'desinfektionsmittel handdesinfektion'], ['plasters', 'Plasters', 'household', '', 'pflaster'],
   ['ready-meal', 'Ready meal', 'other', 'ready to eat', 'fertiggericht'],
+  ['hotpot-base', 'Hot pot soup base', 'pantry', '', 'hotpot suppenbasis'], ['sliced-meat', 'Sliced hot pot meat', 'meat', '', 'hotpot fleisch'],
+  ['fish-balls', 'Fish balls', 'frozen', '', 'fischbaellchen'], ['napa-cabbage', 'Napa cabbage', 'veg', '', 'chinakohl'],
+  ['enoki', 'Enoki mushrooms', 'veg', '', 'enoki pilze'], ['shiitake', 'Shiitake mushrooms', 'veg', '', 'shiitake pilze'],
+  ['bean-sprouts', 'Bean sprouts', 'veg', '', 'sprossen mungosprossen'], ['glass-noodles', 'Glass noodles', 'pantry', '', 'glasnudeln'],
+  ['sesame-sauce', 'Sesame dip sauce', 'pantry', '', 'sesamsauce'],
   ['leek', 'Leek', 'veg', '', 'lauch porree', ''], ['celery', 'Celery', 'veg', '', 'sellerie stangensellerie', ''], ['radish', 'Radish', 'veg', '', 'radieschen', ''],
   ['kohlrabi', 'Kohlrabi', 'veg', '', 'kohlrabi', ''], ['fennel', 'Fennel', 'veg', '', 'fenchel', ''], ['pumpkin', 'Pumpkin', 'veg', '', 'kuerbis', ''],
   ['red-cabbage', 'Red cabbage', 'veg', '', 'rotkohl', 'cabbage'], ['brussels-sprouts', 'Brussels sprouts', 'veg', '', 'rosenkohl', ''], ['asparagus', 'Asparagus', 'veg', '', 'spargel', ''],
@@ -218,7 +223,7 @@ var DE = {
   'nappy-cream': 'Wundcreme', 'baby-bottle': 'Babyflasche', 'tissues': 'Taschentücher', 'napkins': 'Servietten',
   'pacifier': 'Schnuller', 'baby-bib': 'Lätzchen', 'sippy-cup': 'Trinklernbecher', 'baby-spoon': 'Babylöffel',
   'teether': 'Beißring', 'baby-toothbrush': 'Baby-Zahnbürste', 'cotton-buds': 'Wattestäbchen', 'sanitiser': 'Desinfektionsmittel',
-  'plasters': 'Pflaster', 'ready-meal': 'Fertiggericht', 'leek': 'Lauch', 'celery': 'Staudensellerie',
+  'plasters': 'Pflaster', 'ready-meal': 'Fertiggericht', 'hotpot-base': 'Hotpot-Suppenbasis', 'sliced-meat': 'Hotpot-Fleisch', 'fish-balls': 'Fischbällchen', 'napa-cabbage': 'Chinakohl', 'enoki': 'Enoki-Pilze', 'shiitake': 'Shiitake-Pilze', 'bean-sprouts': 'Sprossen', 'glass-noodles': 'Glasnudeln', 'sesame-sauce': 'Sesamsauce', 'leek': 'Lauch', 'celery': 'Staudensellerie',
   'radish': 'Radieschen', 'kohlrabi': 'Kohlrabi', 'fennel': 'Fenchel', 'pumpkin': 'Kürbis',
   'red-cabbage': 'Rotkohl', 'brussels-sprouts': 'Rosenkohl', 'asparagus': 'Spargel', 'okra': 'Okra',
   'parsley': 'Petersilie', 'dill': 'Dill', 'chives': 'Schnittlauch', 'basil': 'Basilikum',
@@ -275,11 +280,14 @@ var PIC_IDS = ['tomatoes', 'onions', 'potatoes', 'coriander', 'cucumber', 'brocc
   'beer', 'wine', 'whiskey', 'vodka', 'rum', 'red-wine', 'rose-wine', 'white-wine', 'sparkling-wine', 'gin',
   'kitchen-paper', 'plastic-bags', 'dish-soap', 'laundry-detergent', 'toilet-paper', 'sponges', 'foil', 'cling-film', 'candles', 'batteries', 'bin-liners', 'toothpaste',
   'baby-cereal', 'baby-muesli', 'formula', 'baby-food-jar', 'fruit-pouch', 'baby-snacks', 'rusks', 'diapers', 'wipes', 'baby-lotion', 'baby-shampoo', 'nappy-cream', 'baby-bottle', 'tissues', 'napkins', 'pacifier', 'baby-bib', 'sippy-cup', 'baby-spoon', 'teether', 'baby-toothbrush', 'cotton-buds', 'sanitiser', 'plasters',
-  'pizza', 'burger', 'egg-puff', 'taco', 'burrito', 'ready-meal', 'generic-jar', 'generic-box', 'generic-bag', 'generic-basket'];
+  'pizza', 'burger', 'egg-puff', 'taco', 'burrito', 'hot-pot', 'hotpot-base', 'sliced-meat', 'fish-balls', 'napa-cabbage', 'enoki', 'shiitake', 'bean-sprouts', 'glass-noodles', 'sesame-sauce', 'ready-meal', 'generic-jar', 'generic-box', 'generic-bag', 'generic-basket'];
 
 // Picture matching from a typed name (English and German words). Checked in order: specific phrases first.
 // Each entry: [picture id, words]
 var PIC_WORDS = [
+  ['hotpot-base', 'hot_pot_base hotpot_base soup_base'], ['sliced-meat', 'hot_pot_meat hotpot_meat sliced_beef'], ['hot-pot', 'hot_pot hotpot'],
+  ['fish-balls', 'fish_ball fish_balls fischbällchen'], ['napa-cabbage', 'napa_cabbage chinese_cabbage chinakohl'], ['enoki', 'enoki'], ['shiitake', 'shiitake'],
+  ['bean-sprouts', 'bean_sprouts sprouts sprossen'], ['glass-noodles', 'glass_noodles glasnudeln'], ['sesame-sauce', 'sesame_sauce sesame_dip sesamsauce'],
   ['baby-cereal', 'baby_cereal baby_porridge babybrei porridge'], ['baby-muesli', 'baby_muesli baby_museli'], ['formula', 'formula babymilch milchpulver'], ['baby-food-jar', 'baby_food babynahrung'],
   ['fruit-pouch', 'pouch pouches quetschie fruchtmus'], ['baby-snacks', 'baby_snack baby_snacks baby_puffs babysnack'], ['rusks', 'rusk rusks zwieback baby_biscuits'], ['diapers', 'diaper diapers nappy nappies windel windeln pampers'],
   ['wipes', 'wipe wipes baby_wipes feuchttuch feuchttuecher'], ['baby-lotion', 'baby_lotion baby_cream babycreme'], ['baby-shampoo', 'baby_shampoo shampoo'], ['nappy-cream', 'nappy_cream diaper_cream wundcreme'],
@@ -368,6 +376,10 @@ var MEALS = [
     rest: ['chicken-mince', 'cheese-slices', 'lettuce', 'tomatoes', 'onions', 'burger-sauce'],
     modes: [{ id: 'scratch', label: 'Bake the buns', title: 'Buns from scratch', ids: ['all-purpose-flour', 'yeast', 'milk', 'butter', 'sugar', 'sesame'] },
             { id: 'ready', label: 'Buy burger buns', title: 'Ready buns', ids: ['burger-buns'] }] },
+  { id: 'hotpot', name: 'Hot pot', pic: 'hot-pot', modeLabel: 'How to make the broth',
+    rest: ['sliced-meat', 'prawns', 'fish-balls', 'tofu', 'napa-cabbage', 'pak-choi', 'enoki', 'shiitake', 'bean-sprouts', 'glass-noodles', 'sesame-sauce', 'soy-sauce'],
+    modes: [{ id: 'scratch', label: 'Make the broth', title: 'Broth from scratch', ids: ['stock-cubes', 'ginger', 'garlic', 'spring-onions', 'chilli-powder'] },
+            { id: 'ready', label: 'Buy soup base', title: 'Ready soup base', ids: ['hotpot-base'] }] },
   { id: 'eggpuff', name: 'Egg puff', pic: 'egg-puff', rest: ['puff-pastry', 'eggs', 'onions', 'tomatoes', 'chilli-powder', 'coriander'], modes: [] }
 ];
 
