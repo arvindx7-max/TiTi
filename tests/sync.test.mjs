@@ -339,3 +339,30 @@ test('v5.3 turning cloud backup off during a send leaves no sync record behind',
   assert.equal(await a.evaluate(() => window.TITI_SYNC.on()), false);
   assert.deepEqual(a.errors, []);
 });
+
+test('v6 sync: an own meal reaches the other phone, is deleted there too, and an empty record never removes it', async (t) => {
+  const browser = await launch(kind); t.after(() => browser.close());
+  const fs = fakeFirestore();
+  const a = await phone(browser, fs), b = await phone(browser, fs);
+  const code = await startSharing(a); await closeSheet(a);
+  await joinWith(b, code); await b.waitForSelector('.syncst'); await closeSheet(b);
+  await a.locator('nav button', { hasText: 'Meals' }).click();
+  await a.locator('[data-act="mealadd"]').click();
+  await a.fill('#mname', 'Test Item Gamma');
+  await a.locator('[data-act="ingadd"][data-l="rest"]').click();
+  await a.fill('#mq', 'Onions');
+  await a.locator('[data-act="ingtoggle"][data-id="onions"]').click();
+  await a.locator('.sheet .top [data-act="ingdone"]').click();
+  await a.locator('[data-act="mealsave"]').click();
+  await new Promise((r) => setTimeout(r, 1200)); await now(b);
+  await b.waitForFunction(() => window.__TITI.state().meals.length === 1);
+  // an older phone sends an empty record for something it does not know: the meal stays
+  await b.evaluate(() => { const S = window.__TITI.state(); window.__TITI.applyMany([{ key: 'mymeal:' + S.meals[0].id, v: null }]); });
+  assert.equal((await state(b)).meals.length, 1);
+  await a.locator('[data-act="mealedit"]').click();
+  const del = a.locator('[data-act="mealdel"]').first();
+  await del.click(); await del.click();
+  await new Promise((r) => setTimeout(r, 1200)); await now(b);
+  await b.waitForFunction(() => window.__TITI.state().meals[0].del === true);
+  assert.deepEqual([a.errors, b.errors], [[], []]);
+});

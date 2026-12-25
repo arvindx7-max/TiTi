@@ -144,7 +144,7 @@ test('Saved v3 and v4 data load into v4.1 without losing anything', async () => 
     assert.deepEqual(s.sel.tg, { q: 1, u: 'pc' });
     assert.deepEqual(s.learn, {});
     assert.equal(s.pref.de, true);
-    assert.match(await p.evaluate(() => window.__TITI.version), /^v5(\.\d+)?$/);
+    assert.match(await p.evaluate(() => window.__TITI.version), /^v[56](\.\d+)?$/);
     await p.locator('[data-act="tab"][data-tab="shop"]').click();
     assert.match(await p.locator('main').textContent(), /Test Item Gamma/);
     await ctx.close(); assert.deepEqual(errors, []);
@@ -153,7 +153,7 @@ test('Saved v3 and v4 data load into v4.1 without losing anything', async () => 
     const { page: p, ctx, errors } = await open(browser, V4());
     await settings(p);
     assert.match(await p.locator('[data-act="openspend"]').textContent(), /1 bill/);
-    assert.match(await p.locator('main').textContent(), /version v5\.3/);
+    assert.match(await p.locator('main').textContent(), /version v6/);
     await p.locator('[data-act="openhist"]').click(); await p.locator('[data-act="day"]').first().click();
     assert.match(await p.locator('.hday .body').textContent(), /5[.,]07/);
     await ctx.close(); assert.deepEqual(errors, []);
