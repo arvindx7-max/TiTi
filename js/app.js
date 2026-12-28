@@ -690,7 +690,7 @@
     if (sh.id) {
       var nm = sh.name || (isItem ? 'item' : 'section');
       var twin = isItem && itemBy[sh.id] && sameName(itemBy[sh.id].name, sh.id);
-      if (twin) h += '<button class="alt" data-act="mergesame">' + (sh.armMerge ? 'Tap again to merge both into one “' + esc(twin.name) + '”' : 'Merge with the other “' + esc(twin.name) + '” in ' + esc(secBy[twin.sec].name)) + '</button>';
+      if (twin) h += '<button class="alt" data-act="mergesame">' + (sh.armMerge ? 'Tap again to merge both into one “' + esc(twin.name) + '”' : 'Merge with the other “' + esc(twin.name) + '” in ' + esc(secBy[twin.sec] ? secBy[twin.sec].name : 'another section')) + '</button>';
       h += '<button class="del' + (sh.confirm ? ' arm' : '') + '" data-act="delsheet">' + (sh.confirm ? 'Tap again to delete “' + esc(nm) + '”' + (isItem ? '' : ' and its ' + secItems(sh.id).length + ' items') : 'Delete ' + (isItem ? 'item' : 'section') + ' “' + esc(nm) + '”') + '</button>';
     }
     return h + '</div>';
@@ -772,7 +772,7 @@
       else { S.secs.push({ id: uid('s'), name: name, pic: sheetPic(sh), auto: !sh.pic }); noteUnmatched(name, true); }
     } else {
       var twin = sameName(name, sh.id);
-      if (twin && (!sh.id || norm(itemBy[sh.id].name) !== norm(name))) { say('“' + twin.name + '” already exists in ' + secBy[twin.sec].name + '.'); return; }
+      if (twin && (!sh.id || norm(itemBy[sh.id].name) !== norm(name))) { say('“' + twin.name + '” already exists in ' + (secBy[twin.sec] ? secBy[twin.sec].name : 'another section') + '.'); return; }
       var wl = BILL.norm((sh.words || '').replace(/[^A-Za-zÄÖÜäöüß ]+/g, ' ')).replace(/\s+/g, ' ').trim();
       var rec = { name: name, de: (sh.de || '').trim(), alias: wl, sec: sh.sec, alt: sh.alt.trim(), pic: sheetPic(sh), auto: !sh.pic, units: sh.units && sh.units.length ? sh.units : undefined };
       if (sh.id && rec.de === (DE[sh.id] || '')) delete rec.de;
