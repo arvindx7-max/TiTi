@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v6';
+  var VERSION = 'v6.1';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -689,6 +689,8 @@
     h += '<button class="primary" data-act="savesheet" id="savebtn"' + (sh.name.trim() ? '' : ' disabled') + '>' + (sh.id ? 'Save changes' : 'Add ' + (isItem ? 'item' : 'section')) + '</button>';
     if (sh.id) {
       var nm = sh.name || (isItem ? 'item' : 'section');
+      var twin = isItem && itemBy[sh.id] && sameName(itemBy[sh.id].name, sh.id);
+      if (twin) h += '<button class="alt" data-act="mergesame">' + (sh.armMerge ? 'Tap again to merge both into one “' + esc(twin.name) + '”' : 'Merge with the other “' + esc(twin.name) + '” in ' + esc(secBy[twin.sec] ? secBy[twin.sec].name : 'another section')) + '</button>';
       h += '<button class="del' + (sh.confirm ? ' arm' : '') + '" data-act="delsheet">' + (sh.confirm ? 'Tap again to delete “' + esc(nm) + '”' + (isItem ? '' : ' and its ' + secItems(sh.id).length + ' items') : 'Delete ' + (isItem ? 'item' : 'section') + ' “' + esc(nm) + '”') + '</button>';
     }
     return h + '</div>';
@@ -769,6 +771,8 @@
       if (sh.id) { var s = secBy[sh.id]; s.name = name; s.pic = sheetPic(sh); s.auto = !sh.pic; }
       else { S.secs.push({ id: uid('s'), name: name, pic: sheetPic(sh), auto: !sh.pic }); noteUnmatched(name, true); }
     } else {
+      var twin = sameName(name, sh.id);
+      if (twin && (!sh.id || norm(itemBy[sh.id].name) !== norm(name))) { say('“' + twin.name + '” already exists in ' + (secBy[twin.sec] ? secBy[twin.sec].name : 'another section') + '.'); return; }
       var wl = BILL.norm((sh.words || '').replace(/[^A-Za-zÄÖÜäöüß ]+/g, ' ')).replace(/\s+/g, ' ').trim();
       var rec = { name: name, de: (sh.de || '').trim(), alias: wl, sec: sh.sec, alt: sh.alt.trim(), pic: sheetPic(sh), auto: !sh.pic, units: sh.units && sh.units.length ? sh.units : undefined };
       if (sh.id && rec.de === (DE[sh.id] || '')) delete rec.de;
@@ -776,6 +780,26 @@
       else { rec.id = uid('i'); S.items.push(rec); noteUnmatched(name, false); if (U.query) U.query = ''; }
     }
     index(); save(); U.sheet = null; say('Saved');
+  }
+  function sameName(name, not) { var k = norm(name); return S.items.filter(function (c) { return c.id !== not && norm(c.name) === k; })[0]; }
+  // Two items with one name become one. A built-in item is kept, so built-in meals still find it.
+  function mergeItems(a, b) {
+    var built = function (c) { return ITEMS.some(function (r) { return r[0] === c.id; }); };
+    var keep = built(b) && !built(a) ? b : a, gone = keep === a ? b : a, from = gone.id, to = keep.id;
+    var swap = function (list) { var out = []; list.forEach(function (x) { x = x === from ? to : x; if (out.indexOf(x) === -1) out.push(x); }); return out; };
+    ['de', 'alias', 'alt', 'units'].forEach(function (f) { if (!keep[f] && gone[f]) keep[f] = gone[f]; });
+    if (gone.auto === false && keep.auto !== false) { keep.pic = gone.pic; keep.auto = false; }
+    if (S.sel[from] && !S.sel[to]) { S.sel[to] = S.sel[from]; if (S.picked[from]) S.picked[to] = true; }
+    delete S.sel[from]; delete S.picked[from];
+    S.history.forEach(function (h) {
+      (h.items || []).forEach(function (x) { if (x[4] === from) x[4] = to; });
+      ((h.bill && h.bill.lines) || []).forEach(function (l) { if (l.id === from) l.id = to; });
+    });
+    Object.keys(S.learn).forEach(function (k) { if (S.learn[k] === from) S.learn[k] = to; });
+    S.meals.forEach(function (m) { Object.keys(m).forEach(function (f) { if (Array.isArray(m[f])) m[f] = swap(m[f]); }); });
+    Object.keys(S.mealAdded).forEach(function (k) { S.mealAdded[k] = swap(S.mealAdded[k]); });
+    S.items = S.items.filter(function (c) { return c.id !== from; });
+    return keep;
   }
   function deleteSheet() {
     var sh = U.sheet;
@@ -882,6 +906,7 @@
       var o = { till: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind };
       if (l.hand) o.hand = true;
       if (l.kind === 'item') {
+        if (l.isNew && sameName(l.newName)) { l.id = sameName(l.newName).id; l.isNew = false; l.user = true; }
         if (l.isNew) {
           var sec = guessSec(l.newName) || (secBy.other ? 'other' : S.secs[0].id);
           var c = { id: uid('i'), name: l.newName, de: '', alias: '', sec: sec, alt: '', pic: '', auto: true };
@@ -1007,7 +1032,7 @@
     var rank = function (l) { return !l.id && !l.isNew ? 0 : planned.indexOf(l.id) === -1 ? 1 : 2; };
     var list = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip; }).sort(function (x, y) { return rank(x) - rank(y); });
     return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Choose bill line"><div class="top"><span class="serif tt">Which line is ' + esc(c ? c.name : 'it') + '?</span><button data-act="closesheet">Done</button></div>' +
-      list.map(function (l) { var t = l.isNew ? 'New item: ' + l.newName : itemBy[l.id] ? itemBy[l.id].name : 'Not matched'; return '<button class="brow" data-act="linkline" data-k="' + b.lines.indexOf(l) + '"><span class="tx"><span class="nm">' + esc(l.till) + '</span><small>now: ' + esc(t) + '</small></span><b>' + esc(eur(l.price)) + '</b></button>'; }).join('') +
+      list.map(function (l) { var t = l.isNew ? 'New item: ' + l.newName : itemBy[l.id] ? itemBy[l.id].name : 'Not matched'; var armed = sh.arm === b.lines.indexOf(l); t = armed ? 'Used by ' + t + ' · tap again to move it' : t; return '<button class="brow" data-act="linkline" data-k="' + b.lines.indexOf(l) + '"><span class="tx"><span class="nm">' + esc(l.till) + '</span><small>' + (armed ? '' : 'now: ') + esc(t) + '</small></span><b>' + esc(eur(l.price)) + '</b></button>'; }).join('') +
       '<button class="alt" data-act="closesheet">It is not on this bill</button></div>';
   }
   function viewLineSheet(sh) {
@@ -1267,7 +1292,11 @@
     pickline: function (t) { U.sheet = { kind: 'line', k: +t.dataset.k, pq: '' }; },
     setline: function (t) { var k = U.sheet.k, need = lineNeedsCheck(U.bill.lines[k]); setLine(k, t.dataset.id); nextCheck(k, need); },
     findline: function (t) { U.sheet = { kind: 'find', id: t.dataset.id }; },
-    linkline: function (t) { setLine(+t.dataset.k, U.sheet.id); },
+    linkline: function (t) {
+      var k = +t.dataset.k, l = U.bill.lines[k], id = U.sheet.id, from = l.isNew ? l.newName : l.id !== id && itemBy[l.id] ? itemBy[l.id].name : '';
+      if (from && U.sheet.arm !== k) { U.sheet.arm = k; return; }
+      setLine(k, id); if (from) say('Moved from ' + from);
+    },
     editbill: function (t) {
       var i = +t.dataset.i, h = S.history[i]; if (!h || !h.bill) return;
       var cands = candidates(), planned = plannedIds(h);
@@ -1329,7 +1358,12 @@
       sh.units = ALL_UNITS.filter(function (x) { return cur.indexOf(x) !== -1; });
     },
     savesheet: saveSheet,
-    delsheet: deleteSheet
+    delsheet: deleteSheet,
+    mergesame: function () {
+      var sh = U.sheet, c = itemBy[sh.id], twin = c && sameName(c.name, c.id); if (!twin) return;
+      if (!sh.armMerge) { sh.armMerge = true; return; }
+      var keep = mergeItems(c, twin); index(); save(); U.sheet = null; say('Merged into one “' + keep.name + '”');
+    }
   };
   app.addEventListener('click', function (e) {
     var t = e.target.closest('[data-act]'); if (!t || !app.contains(t)) return;
@@ -1337,7 +1371,7 @@
     var scroller = app.querySelector('main'), top = scroller ? scroller.scrollTop : 0, sheetEl = app.querySelector('.sheet'), stop = sheetEl ? sheetEl.scrollTop : 0, before = U.sheet;
     var how = t.dataset.act; if (U.bill && how !== 'billback' && how !== 'billagain') U.bill.leave = '';
     f(t); render();
-    var m2 = app.querySelector('main'); if (m2 && ['toggle', 'pick', 'mode', 'day', 'selall', 'unit', 'setpic', 'delsheet', 'rmmeal', 'rmconfirm', 'mealdel', 'mealback'].indexOf(t.dataset.act) !== -1) m2.scrollTop = top;
+    var m2 = app.querySelector('main'); if (m2 && ['toggle', 'pick', 'mode', 'day', 'selall', 'unit', 'setpic', 'delsheet', 'mergesame', 'rmmeal', 'rmconfirm', 'mealdel', 'mealback'].indexOf(t.dataset.act) !== -1) m2.scrollTop = top;
     var s2 = app.querySelector('.sheet'); if (s2 && sheetEl && U.sheet === before && ['ingadd', 'ingdone', 'ingsec'].indexOf(how) === -1) s2.scrollTop = stop;
   });
   app.addEventListener('change', function (e) {

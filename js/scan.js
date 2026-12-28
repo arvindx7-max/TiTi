@@ -26,8 +26,46 @@
     acc = 0; for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.01) { hi = i; break; } }
     var span = Math.max(hi - lo, 40);
     for (i = 0; i < d.length; i += 4) { g = Math.max(0, Math.min(255, ((d[i] - lo) * 255) / span)); d[i] = d[i + 1] = d[i + 2] = g; d[i + 3] = 255; }
+    flatten(d, c.width, c.height);
     x.putImageData(im, 0, 0);
-    return c;
+    return straighten(c, d);
+  }
+  // Shadows and creases: divide every point by the paper brightness around it (the brightest value per block, smoothed).
+  function flatten(d, w, h) {
+    var B = 48, gw = Math.ceil(w / B), gh = Math.ceil(h / B), top = new Float32Array(gw * gh), bg = new Float32Array(gw * gh), x, y, i, j, k;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { k = ((y / B) | 0) * gw + ((x / B) | 0); i = d[(y * w + x) * 4]; if (i > top[k]) top[k] = i; }
+    for (y = 0; y < gh; y++) for (x = 0; x < gw; x++) {
+      var sum = 0, n = 0;
+      for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) if (x + i >= 0 && x + i < gw && y + j >= 0 && y + j < gh) { sum += top[(y + j) * gw + x + i]; n++; }
+      bg[y * gw + x] = Math.max(60, sum / n);
+    }
+    for (y = 0; y < h; y++) {
+      var fy = Math.max(0, Math.min(gh - 1, y / B - 0.5)), y0 = fy | 0, y1 = Math.min(gh - 1, y0 + 1), ty = fy - y0;
+      for (x = 0; x < w; x++) {
+        var fx = Math.max(0, Math.min(gw - 1, x / B - 0.5)), x0 = fx | 0, x1 = Math.min(gw - 1, x0 + 1), tx = fx - x0;
+        var p = (bg[y0 * gw + x0] * (1 - tx) + bg[y0 * gw + x1] * tx) * (1 - ty) + (bg[y1 * gw + x0] * (1 - tx) + bg[y1 * gw + x1] * tx) * ty;
+        k = (y * w + x) * 4; d[k] = d[k + 1] = d[k + 2] = Math.min(255, (d[k] * 255) / p);
+      }
+    }
+  }
+  // Finds the small tilt at which the text rows are sharpest and turns the picture back.
+  function straighten(c, d) {
+    var w = c.width, h = c.height, step = Math.max(1, Math.round(w / 500)), pts = [], x, y, a, best = 0, top = -1;
+    for (y = 0; y < h; y += step) for (x = 0; x < w; x += step) if (d[(y * w + x) * 4] < 140) pts.push(x / step, y / step);
+    if (pts.length < 200 || pts.length > 200000) return c;
+    var size = Math.ceil((h + w) / step) + 2, off = Math.ceil(w / step);
+    for (a = -4; a <= 4; a += 0.5) {
+      var t = Math.tan(a * Math.PI / 180), rows = new Float64Array(size + off), score = 0, i;
+      for (i = 0; i < pts.length; i += 2) rows[Math.round(pts[i + 1] - pts[i] * t) + off]++;
+      for (i = 0; i < rows.length; i++) score += rows[i] * rows[i];
+      if (score > top * (a === 0 ? 1 : 1.0001)) { top = score; best = a; }
+    }
+    if (Math.abs(best) < 0.5) return c;
+    var out = document.createElement('canvas'); out.width = w; out.height = h;
+    var o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, w, h);
+    o.translate(w / 2, h / 2); o.rotate(-best * Math.PI / 180); o.drawImage(c, -w / 2, -h / 2);
+    c.width = c.height = 0;
+    return out;
   }
   // Reads the text of one or more pictures (canvases or bitmaps) on this phone. Nothing is kept.
   function readImages(list) {

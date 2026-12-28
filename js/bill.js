@@ -8,7 +8,7 @@
   var TOTAL_RE = /^(summe|gesamt|gesamtbetrag|endbetrag|zu zahlen|zahlbetrag|total)\b/;
   var SKIP_RE = /^(zwischensumme|subtotal|ec|karte|bar|girocard|visa|mastercard|maestro|rueckgeld|zahlung|mwst|ust|steuer|netto|brutto|ihr einkauf|vielen dank|bon|beleg|kasse|datum|uhrzeit|tel|www|steuernr|ust id)\b/;
   var DEPOSIT_RE = /\b(pfand|leergut|leerg|einweg|mehrweg)\b/;
-  var DISCOUNT_RE = /\b(rabatt|coupon|gutschein|preisvorteil|aktion|sparen|nachlass)\b/;
+  var DISCOUNT_RE = /\b(rabatt|coupon\w*|gutschein|preisvorteil|aktion|sparen|nachlass)\b/;
   var VOID_RE = /\b(storno|void|korrektur)\b/;
   var NOISE = ['bio', 'frisch', 'frische', 'lose', 'stk', 'stueck', 'st', 'pck', 'pkg', 'pk', 'kg', 'g', 'ml', 'l', 'eur', 'x', 'ca', 'gr', 'kl', 'mini', 'maxi', 'xl'];
   // price at the end of a line, e.g. "1,29 A", "1,29 A *", "1,29 EUR", "0,25-" (a minus behind the number)
@@ -31,7 +31,7 @@
     return { q: q, u: u, up: up, at: m.index, len: m[0].length };
   }
   function tidy(name) {
-    return String(name || '').replace(/[|_*#«»„“”‘’£]+/g, ' ').replace(/^\s*\d{3,}\s+/, '').replace(/\s+[a-c]\s*$/i, '').replace(/\s*(?:€|\beur)\s*$/i, '').replace(/\s{2,}/g, ' ').trim();
+    return String(name || '').replace(/[|_*#«»„“”‘’£]+/g, ' ').replace(/^\s*\d{3,}\s+/, '').replace(/\s+[a-c]\s*$/i, '').replace(/\s*(?:€|\beur)\s*$/i, '').replace(/\s+e\s*$/, '').replace(/\s{2,}/g, ' ').trim();
   }
   function hasLetters(s) { return /[a-zäöüß]{2}/i.test(s); }
 
@@ -74,6 +74,12 @@
       if (p && DEPOSIT_RE.test(n)) { lines.push({ raw: line, name: 'Deposit', qty: null, unit: null, unitPrice: null, price: r2(p.v), kind: 'deposit', flags: [] }); pending = null; dep = p.v; continue; }
       if (p && p.v < 0) { lines.push({ raw: line, name: tidy(line.slice(0, p.at)) || 'Discount', qty: null, unit: null, unitPrice: null, price: r2(p.v), kind: 'discount', flags: [] }); pending = null; continue; }
       if (p && DISCOUNT_RE.test(n)) { lines.push({ raw: line, name: tidy(line.slice(0, p.at)), qty: null, unit: null, unitPrice: null, price: r2(-Math.abs(p.v)), kind: 'discount', flags: [] }); pending = null; continue; }
+      // "3X 1234567890123 NAME €0,50 €1,50": the count in front, the unit price before the line price
+      var cm = p && /^(\d{1,2})\s*[x×]\s+(?=\S*[a-zäöü0-9])/i.exec(line);
+      if (cm) {
+        var um = /^(.*?)\s+(?:€|eur|e)?\s*(\d{1,4}[.,]\d{2})\s*(?:€|eur|e)?\s*$/i.exec(line.slice(cm[0].length, p.at).replace(/(?:€|\seur|\se)\s*$/i, ''));
+        if (um && hasLetters(tidy(um[1])) && Math.abs(r2(+cm[1] * num(um[2])) - p.v) <= 0.02) { last = addItem(um[1], +cm[1], 'pc', num(um[2]), p.v); continue; }
+      }
       q = qtyOf(line);
       if (q && q.at === 0) {
         if (back != null && Math.abs(Math.abs(back) - r2(q.q * q.up)) <= 0.02) continue; // the count under a deposit line
