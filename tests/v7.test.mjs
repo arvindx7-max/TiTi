@@ -40,6 +40,16 @@ for (const size of SIZES) for (const scheme of SCHEMES) test(`v7 shop name at an
   await page.locator('[data-act="addbill"]').click();
   await page.fill('#billtext', 'Test Item Gamma 81,29\nSUMME 1,29');
   await page.getByText('Read pasted text').click();
+  assert.match(await page.locator('main').innerText(), /price read as 81,29\s€, corrected/);
+  assert.ok(await fits()); await shot('fixed');
+  await page.locator('[data-act="tab"][data-tab="plan"]').click();
+  await page.reload();
+  await page.locator('[data-act="tab"][data-tab="settings"]').click();
+  await page.getByText('History', { exact: false }).first().click();
+  await page.locator('[data-act="day"]').first().click();
+  await page.locator('[data-act="addbill"]').click();
+  await page.fill('#billtext', 'Test Item Gamma 81,29\nSUMME 5,55');
+  await page.getByText('Read pasted text').click();
   assert.equal(await page.locator('#billshop').inputValue(), 'Test Shop One');
   assert.match(await page.locator('main').innerText(), /more than the whole bill/);
   await shot('flag');
@@ -64,4 +74,17 @@ for (const size of SIZES) for (const scheme of SCHEMES) test(`v7 shop name at an
   await page.locator('[data-act="shopsave"]').click();
   assert.equal((await page.evaluate(() => window.__TITI.state())).history[0].shop, undefined);
   assert.deepEqual(errors, []);
+});
+
+test('v7.1 misread tax letter, barcode behind marks and a price with the euro sign read as a digit', () => {
+  const bill = ['. 1234567890123 Test Item Alpha 81,11', '2234567890123 Test Item Beta 2,22 8', '3234567890123 Test Item Gamma 63,334', 'SUMME 6,66'].join('\n');
+  const r = BILL.parseBill(bill);
+  assert.deepEqual(r.lines.map((l) => [l.name, l.price]), [['Test Item Alpha', 1.11], ['Test Item Beta', 2.22], ['Test Item Gamma', 3.33]]);
+  assert.ok(r.ok && r.lines[0].flags.includes('fixed') && r.lines[0].read === 81.11);
+});
+
+test('v7.1 prices are left alone when the total cannot be matched', () => {
+  const r = BILL.parseBill('Test Item Alpha 81,11\nSUMME 9,99');
+  assert.equal(r.lines[0].price, 81.11);
+  assert.equal(r.lines[0].read, undefined);
 });
