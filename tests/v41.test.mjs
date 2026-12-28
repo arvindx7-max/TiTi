@@ -153,7 +153,7 @@ test('Saved v3 and v4 data load into v4.1 without losing anything', async () => 
     const { page: p, ctx, errors } = await open(browser, V4());
     await settings(p);
     assert.match(await p.locator('[data-act="openspend"]').textContent(), /1 bill/);
-    assert.match(await p.locator('main').textContent(), /version v7/);
+    assert.match(await p.locator('main').textContent(), /version v7\.1/);
     await p.locator('[data-act="openhist"]').click(); await p.locator('[data-act="day"]').first().click();
     assert.match(await p.locator('.hday .body').textContent(), /5[.,]07/);
     await ctx.close(); assert.deepEqual(errors, []);

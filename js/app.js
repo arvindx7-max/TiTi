@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v7';
+  var VERSION = 'v7.1';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -857,7 +857,7 @@
   function tripIdOf(x) { if (x[4]) return x[4]; var k = norm(x[0]); for (var i = 0; i < S.items.length; i++) if (norm(S.items[i].name) === k) return S.items[i].id; return null; }
   function plannedIds(h) { var out = []; ((h && !h.unplanned && h.items) || []).forEach(function (x) { var id = tripIdOf(x); if (id && itemBy[id] && out.indexOf(id) === -1) out.push(id); }); return out; }
   function billLine(l, cands, planned) {
-    var o = { till: l.name, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind, flags: l.flags || [], id: null, how: 'none', cands: [], skip: false, isNew: false, newName: '', user: false };
+    var o = { till: l.name, qty: l.qty, unit: l.unit, price: l.price, read: l.read, kind: l.kind, flags: l.flags || [], id: null, how: 'none', cands: [], skip: false, isNew: false, newName: '', user: false };
     if (l.kind === 'item') { var m = BILL.matchName(l.name, cands, S.learn, planned); o.id = m.id && itemBy[m.id] ? m.id : null; o.how = m.how; o.cands = m.cands; }
     return o;
   }
@@ -996,7 +996,7 @@
     if (!b.ok || b.typed) hd += '<label class="fld">Total on the bill (EUR)<input id="billtotal" inputmode="decimal" value="' + esc(b.total != null ? String(b.total).replace('.', ',') : '') + '"></label>';
     function lrow(l) {
       var k = b.lines.indexOf(l), c = l.id ? itemBy[l.id] : null, to = l.isNew ? 'New item: ' + l.newName : c ? c.name : 'Choose item';
-      return '<button class="brow" data-act="pickline" data-k="' + k + '">' + pic(c ? picOfItem(c) : 'generic-bag') + '<span class="tx"><span class="nm">' + esc(l.till) + '</span><small>→ ' + esc(to) + ' · ' + esc(l.qty != null ? fmtQty(l.qty, l.unit) : '') + (!l.skip && overBill(l) ? ' · <strong>more than the whole bill, check the price</strong>' : '') + '</small></span><b>' + esc(eur(l.price)) + '</b></button>';
+      return '<button class="brow" data-act="pickline" data-k="' + k + '">' + pic(c ? picOfItem(c) : 'generic-bag') + '<span class="tx"><span class="nm">' + esc(l.till) + '</span><small>→ ' + esc(to) + ' · ' + esc(l.qty != null ? fmtQty(l.qty, l.unit) : '') + (!l.skip && overBill(l) ? ' · <strong>more than the whole bill, check the price</strong>' : !l.skip && !l.checked && l.read != null ? ' · <strong>price read as ' + esc(eur(l.read)) + ', corrected, please check</strong>' : !l.skip && !l.checked && l.flags.indexOf('price') !== -1 ? ' · <strong>price unclear, please check</strong>' : '') + '</small></span><b>' + esc(eur(l.price)) + '</b></button>';
     }
     if (chk.length) hd += '<div class="secl">Please check (' + chk.length + ')</div>' + chk.map(lrow).join('');
     var planned = plannedIds(h), on = good.filter(function (l) { return planned.indexOf(l.id) !== -1; }), off = good.filter(function (l) { return planned.indexOf(l.id) === -1; }), miss = missingPlanned();

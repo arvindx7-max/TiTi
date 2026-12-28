@@ -12,7 +12,7 @@
   var VOID_RE = /\b(storno|void|korrektur)\b/;
   var NOISE = ['bio', 'frisch', 'frische', 'lose', 'stk', 'stueck', 'st', 'pck', 'pkg', 'pk', 'kg', 'g', 'ml', 'l', 'eur', 'x', 'ca', 'gr', 'kl', 'mini', 'maxi', 'xl'];
   // price at the end of a line, e.g. "1,29 A", "1,29 A *", "1,29 EUR", "0,25-" (a minus behind the number)
-  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?\s*[a-c1-3]?\s*\*?\s*$/i;
+  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?(?:\s*[a-c1-3]|\s+8)?\s*\*?\s*$/i; // a tax letter B is often read as 8
   // "2 x 1,29" or "0,512 kg x 2,99 EUR/kg": the amount and the unit price, at the start of a line or after a name
   var QTY = /(\d+(?:[.,]\d+)?)\s*(kg|g|l|stk|st|stueck|pck)?\s*[x*]\s*(\d{1,4}[.,]\d{2})\s*(?:eur|€)?\s*(?:\/\s*(kg|l|stk|st|pck)\.?)?/i;
 
@@ -31,7 +31,7 @@
     return { q: q, u: u, up: up, at: m.index, len: m[0].length };
   }
   function tidy(name) {
-    return String(name || '').replace(/[|_*#«»„“”‘’£]+/g, ' ').replace(/^\s*\d{3,}\s+/, '').replace(/\s+[a-c]\s*$/i, '').replace(/\s*(?:€|\beur)\s*$/i, '').replace(/\s+e\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+    return String(name || '').replace(/[|_*#«»„“”‘’£]+/g, ' ').replace(/^[\s.,:;'\-]*\d{3,}\s+/, '').replace(/\s+[a-c]\s*$/i, '').replace(/\s*(?:€|\beur)\s*$/i, '').replace(/\s+e\s*$/, '').replace(/\s{2,}/g, ' ').trim();
   }
   function hasLetters(s) { return /[a-zäöüß]{2}/i.test(s); }
 
@@ -43,6 +43,37 @@
       if (d.getFullYear() === y && d.getMonth() === +m[3] - 1 && d.getDate() === +m[2]) return y + '-' + m[3] + '-' + m[2];
     }
     return '';
+  }
+  // The euro sign in front of a price is often read as one more digit (1,11 becomes 81,11). Where leaving out that
+  // first digit on as few lines as possible makes the lines add up exactly to the total, do it and mark those lines.
+  function repair(lines, total) {
+    var diff = r2(lines.reduce(function (a, l) { return a + l.price; }, 0) - total);
+    if (Math.abs(diff) <= 0.01) return;
+    var sus = [];
+    lines.forEach(function (l) {
+      if (l.kind === 'deposit' || (l.qty != null && l.qty !== 1)) return;
+      var cents = Math.round(Math.abs(l.price) * 100);
+      if (cents < 1000) return;
+      var rest = cents % Math.pow(10, String(cents).length - 1);
+      if (!rest) return;
+      var to = (l.price < 0 ? -rest : rest) / 100;
+      sus.push({ l: l, to: to, gain: r2(l.price - to) });
+    });
+    if (!sus.length || sus.length > 10) return;
+    var best = null, ties = 0;
+    for (var mask = 1; mask < (1 << sus.length); mask++) {
+      var gain = 0, pick = [];
+      sus.forEach(function (s, k) { if (mask & (1 << k)) { gain += s.gain; pick.push(s); } });
+      if (Math.abs(r2(gain) - diff) > 0.005) continue;
+      if (!best || pick.length < best.length) { best = pick; ties = 0; } else if (pick.length === best.length) ties++;
+    }
+    if (!best || ties) return; // two ways to make it fit: do not guess
+    best.forEach(function (s) {
+      var l = s.l; l.read = l.price; l.price = s.to;
+      if (l.unitPrice != null) l.unitPrice = s.to;
+      l.flags = l.flags.filter(function (f) { return f !== 'big' && f !== 'price'; });
+      l.flags.push('fixed');
+    });
   }
   // Reads the whole text. Returns { lines, total, sum, ok, date }.
   function parseBill(text) {
@@ -100,12 +131,16 @@
         if (hasLetters(tidy(nm))) { last = addItem(nm, 1, 'pc', p.v, p.v); continue; }
         prices.push(p.v); continue;
       }
+      // a line that starts with a barcode is an article, even when its price ran together with what follows it
+      var gm = /^\W*\d{8,14}\s+(.*?)\s+(?:€|e)?\s*(\d{1,4}[.,]\d{2})\d{1,2}\s*$/i.exec(line);
+      if (gm && hasLetters(tidy(gm[1]))) { last = addItem(gm[1], 1, 'pc', num(gm[2]), num(gm[2])); last.flags.push('price'); continue; }
       if (hasLetters(line) && line.length >= 3) { pending = line; names.push(line); }
     }
     // names and prices printed in two columns: pair them in order when the counts agree
     if (!lines.some(function (l) { return l.kind === 'item'; }) && names.length && names.length === prices.length) {
       names.forEach(function (nm, k) { addItem(nm, 1, 'pc', prices[k], prices[k]); });
     }
+    if (total != null) repair(lines, total);
     var sum = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
     // faded paper: the word before the total is often unreadable. A lone price equal to the sum of the lines is the total.
     if (total == null && lines.length > 1 && prices.some(function (v) { return Math.abs(v - sum) <= 0.01; })) total = sum;
