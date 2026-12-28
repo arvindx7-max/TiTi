@@ -77,8 +77,10 @@
       // "3X 1234567890123 NAME €0,50 €1,50": the count in front, the unit price before the line price
       var cm = p && /^(\d{1,2})\s*[x×]\s+(?=\S*[a-zäöü0-9])/i.exec(line);
       if (cm) {
-        var um = /^(.*?)\s+(?:€|eur|e)?\s*(\d{1,4}[.,]\d{2})\s*(?:€|eur|e)?\s*$/i.exec(line.slice(cm[0].length, p.at).replace(/(?:€|\seur|\se)\s*$/i, ''));
-        if (um && hasLetters(tidy(um[1])) && Math.abs(r2(+cm[1] * num(um[2])) - p.v) <= 0.02) { last = addItem(um[1], +cm[1], 'pc', num(um[2]), p.v); continue; }
+        var um = /^(.*?)\s+(?:€|eur|e)?\s*(\d{1,4}[.,]\d{2,3})\s*(?:€|eur|e)?\s*$/i.exec(line.slice(cm[0].length, p.at).replace(/(?:€|\seur|\se)\s*$/i, ''));
+        // a slightly misread unit price is taken from the line price instead
+        var each = +cm[1] ? r2(p.v / +cm[1]) : 0;
+        if (um && hasLetters(tidy(um[1])) && Math.abs(num(um[2]) - each) <= 0.03) { last = addItem(um[1], +cm[1], 'pc', each, p.v); continue; }
       }
       q = qtyOf(line);
       if (q && q.at === 0) {
