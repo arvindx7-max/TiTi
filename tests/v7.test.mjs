@@ -9,6 +9,8 @@ const BILL = globalThis.BILL || require('../js/bill.js');
 test('v7 a slightly misread unit price still gives the count', () => {
   const r = BILL.parseBill('3X 1234567890123 Test Item Alpha €0,869 €2,67 B\nSUMME €2,67');
   assert.deepEqual(r.lines.map((l) => [l.name, l.qty, l.price]), [['Test Item Alpha', 3, 2.67]]);
+  const z = BILL.parseBill('0X Test Item Beta 0,01 0,01\nSUMME 0,01');
+  assert.ok(z.lines.every((l) => l.qty !== 0));
 });
 
 for (const size of SIZES) for (const scheme of SCHEMES) test(`v7 shop name at any time, browse by section, impossible price flagged (${size.name} ${scheme})`, async (t) => {
@@ -57,5 +59,9 @@ for (const size of SIZES) for (const scheme of SCHEMES) test(`v7 shop name at an
   await page.fill('#shopin', 'Test Shop One');
   await page.locator('[data-act="shopsave"]').click();
   assert.match(await page.locator('[data-act="shopname"]').innerText(), /Test Shop One/);
+  await page.locator('[data-act="shopname"]').click();
+  await page.fill('#shopin', '');
+  await page.locator('[data-act="shopsave"]').click();
+  assert.equal((await page.evaluate(() => window.__TITI.state())).history[0].shop, undefined);
   assert.deepEqual(errors, []);
 });

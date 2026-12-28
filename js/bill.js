@@ -80,7 +80,7 @@
         var um = /^(.*?)\s+(?:€|eur|e)?\s*(\d{1,4}[.,]\d{2,3})\s*(?:€|eur|e)?\s*$/i.exec(line.slice(cm[0].length, p.at).replace(/(?:€|\seur|\se)\s*$/i, ''));
         // a slightly misread unit price is taken from the line price instead
         var each = +cm[1] ? r2(p.v / +cm[1]) : 0;
-        if (um && hasLetters(tidy(um[1])) && Math.abs(num(um[2]) - each) <= 0.03) { last = addItem(um[1], +cm[1], 'pc', each, p.v); continue; }
+        if (um && +cm[1] >= 1 && hasLetters(tidy(um[1])) && Math.abs(num(um[2]) - each) <= 0.03) { last = addItem(um[1], +cm[1], 'pc', each, p.v); continue; }
       }
       q = qtyOf(line);
       if (q && q.at === 0) {

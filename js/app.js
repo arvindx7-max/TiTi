@@ -666,7 +666,7 @@
     if (sh.kind === 'addline' && U.bill) return viewAddLine(sh);
     if (sh.kind === 'price') return priceSheet(sh);
     if (sh.kind === 'shop') return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Shop name"><div class="top"><span class="serif tt">Where did you shop?</span><button data-act="closesheet">' + 'Cancel' + '</button></div>' +
-      '<label class="fld">Shop name<input id="shopin" value="' + esc(sh.v) + '" maxlength="40" placeholder="e.g. Test Shop One" autocomplete="off"></label><button class="primary" data-act="shopsave">Save shop name</button></div>';
+      '<label class="fld">Shop name<input id="shopin" value="' + esc(sh.v) + '" maxlength="40" placeholder="e.g. Supermarket" autocomplete="off"></label><button class="primary" data-act="shopsave">Save shop name</button></div>';
     if (sh.kind === 'backup') return viewBackup(sh);
     if (sh.kind === 'unmatched') {
       var un = S.unmatched || [];
@@ -980,7 +980,7 @@
     var b = U.bill, h = S.history[b.i], dt = h ? new Date(h.ts).toLocaleDateString('en-GB', DAYF) : '';
     var hd = viewPageHead(b.editing ? 'Correct bill' : b.fresh ? 'Trip from a bill' : 'Add bill', { sub: dt }).replace('data-act="back"', 'data-act="billback"') + '<main>';
     if (b.step === 'input') {
-      hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Test Shop One" autocomplete="off"></label>';
+      hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Supermarket" autocomplete="off"></label>';
       hd += '<p class="syncp">Scan the bill with the camera. The picture is read on this phone and thrown away. It is not saved to Photos and never sent anywhere.</p>';
       hd += '<button class="primary" data-act="scanbill"' + (SCAN && SCAN.supported() && !b.busy ? '' : ' disabled') + '>Scan bill</button>';
       if (!(SCAN && SCAN.supported())) hd += '<p class="syncp">Scanning is not available here. Choose a PDF or picture, or paste the bill text.</p>';
@@ -992,7 +992,7 @@
     var chk = b.lines.filter(lineNeedsCheck), good = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip && !lineNeedsCheck(l); }), oth = b.lines.filter(function (l) { return l.kind !== 'item'; });
     hd += '<div class="bsum">' + billSum(b) + '</div>';
     if (b.fresh) hd += '<label class="fld">Date of the trip<input id="billdate" type="date" value="' + esc(b.date) + '"></label>';
-    hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Test Shop One" autocomplete="off"></label>';
+    hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Supermarket" autocomplete="off"></label>';
     if (!b.ok || b.typed) hd += '<label class="fld">Total on the bill (EUR)<input id="billtotal" inputmode="decimal" value="' + esc(b.total != null ? String(b.total).replace('.', ',') : '') + '"></label>';
     function lrow(l) {
       var k = b.lines.indexOf(l), c = l.id ? itemBy[l.id] : null, to = l.isNew ? 'New item: ' + l.newName : c ? c.name : 'Choose item';
@@ -1206,7 +1206,8 @@
     linesec: function (t) { U.sheet.sec = t.dataset.id; U.sheet.pq = ''; },
     shopname: function (t) { var h = t.dataset.ts ? S.history.filter(function (x) { return x.ts === +t.dataset.ts; })[0] : S.history[+t.dataset.i]; if (h) U.sheet = { kind: 'shop', ts: h.ts, v: h.shop || '' }; },
     shopsave: function () {
-      var sh = U.sheet, h = S.history.filter(function (x) { return x.ts === sh.ts; })[0], v = sh.v.trim().slice(0, 40);
+      var sh = U.sheet; if (!sh || sh.kind !== 'shop') return;
+      var h = S.history.filter(function (x) { return x.ts === sh.ts; })[0], v = sh.v.trim().slice(0, 40);
       if (h) { if (v) h.shop = v; else delete h.shop; save(); }
       U.sheet = null; if (h) say('Saved');
     },
@@ -1426,6 +1427,8 @@
     if (t.id === 'q') { U.query = t.value; render(); }
     else if (t.id === 'billtotal' && U.bill) {
       var bt = decimal(t.value); U.bill.total = bt >= 0 ? Math.round(bt * 100) / 100 : null; U.bill.typed = true; U.bill.touched = true; U.bill.leave = ''; recheckBill();
+      // a changed total can make a line that was already confirmed impossible again
+      U.bill.lines.forEach(function (l) { if (overBill(l)) l.checked = false; });
       var bs = app.querySelector('.bsum'); if (bs) bs.innerHTML = billSum(U.bill);
     }
     else if (t.id === 'sname' && U.sheet) {
