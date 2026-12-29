@@ -242,3 +242,37 @@ test('v8.2 a deposit marked *B and a dot after the tax letter are read', () => {
   assert.deepEqual(r.lines.map((l) => [l.kind, l.price]), [['item', 1.29], ['item', 2.29], ['deposit', 0.15]]);
   assert.equal(r.ok, true);
 });
+test('v8.3 the date of a saved trip can be changed, never to the future', async () => {
+  for (const size of SIZES) {
+    const { page, ctx, errors } = await open(size);
+    await page.evaluate(() => {
+      const S = window.__TITI.state(), now = Date.now();
+      S.history = [{ ts: now, shop: 'Test Shop One', items: [['Test Item Alpha', 1, 'onions', 'pc', '']] }, { ts: now - 5 * 86400000, items: [['Test Item Beta', 1, 'onions', 'pc', '']] }];
+      localStorage.setItem('titi-v1', JSON.stringify(S));
+    });
+    await page.reload();
+    await nav(page, 'settings'); await click(page, '[data-act="openhist"]'); await click(page, '[data-act="day"]');
+    await click(page, '[data-act="tripdate"]');
+    const day = (n) => page.evaluate((n) => { const d = new Date(Date.now() + n * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, n);
+    await page.locator('#tdin').fill(await day(2)); await click(page, '[data-act="tripdatesave"]');
+    assert.match(await page.locator('.sheet').innerText(), /future/);
+    await page.locator('#tdin').fill(await day(-10)); await click(page, '[data-act="tripdatesave"]');
+    const h = (await state(page)).history;
+    assert.equal(h.length, 2);
+    assert.equal(h[0].items[0][0], 'Test Item Beta', 'trips stay sorted by date');
+    assert.equal(h[1].shop, 'Test Shop One');
+    assert.ok(Math.abs(Date.now() - h[1].ts - 10 * 86400000) < 90000000);
+    assert.match(await page.locator('.hday').nth(1).innerText(), /Test Item Alpha/, 'the changed trip stays open');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+test('v8.3 a bill without a readable date says that today was filled in', async () => {
+  const { page, ctx, errors } = await open();
+  await nav(page, 'settings'); await click(page, '[data-act="openhist"]'); await click(page, '[data-act="billtrip"]');
+  await page.locator('#billtext').fill('TESTALPHA 1,29 A\nSUMME 1,29');
+  await click(page, '[data-act="readbill"]');
+  assert.equal(await page.locator('.datenote').count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
