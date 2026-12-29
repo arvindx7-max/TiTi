@@ -104,32 +104,76 @@
     c.width = c.height = 0;
     return out;
   }
-  // The whole picture first; a copy cut to the paper is the second try.
+  // A cleaned copy: everything beside the paper is blanked, then each point is compared with its surroundings,
+  // so faded print on grey or creased paper stands out. Written without canvas filters, which iPhones do not have.
+  function clean(src, w, h, o) {
+    var k = Math.min(320 / Math.max(w, h), 1), sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
+    var m = document.createElement('canvas'); m.width = sw; m.height = sh;
+    var mx = m.getContext('2d', { willReadFrequently: true }); mx.drawImage(src, 0, 0, sw, sh);
+    var md = mx.getImageData(0, 0, sw, sh).data, span = [], found = [], x, y, i, j;
+    m.width = m.height = 0;
+    for (y = 0; y < sh; y++) { // paper is grey or white; a table or stone is warmer
+      var xs = [];
+      for (x = 0; x < sw; x++) { j = (y * sw + x) * 4; if (((md[j] * 77 + md[j + 1] * 150 + md[j + 2] * 29) >> 8) > 80 && md[j] - md[j + 2] < 14) xs.push(x); }
+      if (xs.length > sw * 0.3) { span[y] = [xs[Math.floor(xs.length * 0.005)], xs[Math.ceil(xs.length * 0.995) - 1]]; found.push(y); }
+    }
+    var bx = 0, by = 0, bw = w, bh = h, masked = found.length > sh * 0.3;
+    if (masked) {
+      var l = found.map(function (r) { return span[r][0]; }).sort(function (a, b) { return a - b; }), r = found.map(function (n) { return span[n][1]; }).sort(function (a, b) { return a - b; });
+      bx = Math.floor(l[Math.floor(l.length * 0.05)] / k); by = Math.floor(found[0] / k);
+      bw = Math.min(w - bx, Math.ceil((r[Math.floor(r.length * 0.95)] + 1) / k) - bx); bh = Math.min(h - by, Math.ceil((found[found.length - 1] + 1) / k) - by);
+    }
+    var z = Math.min(o.size / Math.max(bw, bh), 2), W = Math.max(1, Math.round(bw * z)), H = Math.max(1, Math.round(bh * z));
+    var c = document.createElement('canvas'); c.width = W; c.height = H;
+    var cx = c.getContext('2d', { willReadFrequently: true }); cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); cx.drawImage(src, bx, by, bw, bh, 0, 0, W, H);
+    var im = cx.getImageData(0, 0, W, H), d = im.data, g = new Float32Array(W * H), t = new Float32Array(W * H);
+    for (i = 0; i < W * H; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) / 256;
+    if (o.blur) { // joins the dots of thermal print
+      var f = [1, 4, 6, 4, 1];
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) { var a = 0; for (j = -2; j <= 2; j++) a += f[j + 2] * g[y * W + Math.max(0, Math.min(W - 1, x + j))]; t[y * W + x] = a / 16; }
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) { var b2 = 0; for (j = -2; j <= 2; j++) b2 += f[j + 2] * t[Math.max(0, Math.min(H - 1, y + j)) * W + x]; g[y * W + x] = b2 / 16; }
+    }
+    function outside(px, py) { var s = span[Math.min(sh - 1, Math.floor((py / z + by) * k))], sx = (px / z + bx) * k; return masked && s && (sx < s[0] + 2 || sx > s[1] - 2); }
+    var sum = new Float64Array((W + 1) * (H + 1)), out = new Uint8Array(W * H);
+    for (y = 0; y < H; y++) { var run = 0; for (x = 0; x < W; x++) { i = y * W + x; if (outside(x, y)) { out[i] = 1; g[i] = 170; } run += g[i]; sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + run; } }
+    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+      var x0 = Math.max(0, x - o.r), x1 = Math.min(W, x + o.r + 1), y0 = Math.max(0, y - o.r), y1 = Math.min(H, y + o.r + 1);
+      var mean = (sum[y1 * (W + 1) + x1] - sum[y0 * (W + 1) + x1] - sum[y1 * (W + 1) + x0] + sum[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+      i = y * W + x;
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = out[i] ? 255 : Math.max(0, Math.min(255, 255 - (mean - g[i] - o.off) * o.soft));
+    }
+    cx.putImageData(im, 0, 0);
+    return c;
+  }
+  var CLEAN = [{ size: 1600, r: 30, soft: 3, off: 12, blur: 1 }, { size: 1800, r: 24, soft: 4, off: 8, blur: 1 }, { size: 1600, r: 20, soft: 4, off: 8, blur: 1 }];
+  // The ways to prepare one picture, in the order they are tried. Each is made only when it is needed.
   function versions(src, w, h) {
-    var out = [prepare(src, w, h)], box = paperBox(src, w, h);
-    if (box) out.push(prepare(src, w, h, box));
+    var out = [function () { return prepare(src, w, h); }].concat(CLEAN.map(function (o) { return function () { return clean(src, w, h, o); }; }));
+    var box = paperBox(src, w, h);
+    if (box) out.push(function () { return prepare(src, w, h, box); });
     return out;
   }
-  function drop(list) { list.forEach(function (c) { c.width = c.height = 0; }); }
+  function free(c) { if (c) c.width = c.height = 0; }
   // How usable a reading is: it adds up, it has a total, it has lines.
   function score(text) {
     var r = window.TITI_BILL.parseBill(text);
     return (r.ok ? 10000 : 0) + (r.total != null ? 1000 : 0) + r.lines.length * 10 - (r.total != null ? Math.min(9, Math.round(Math.abs(r.sum - r.total))) : 0);
   }
   // Reads one picture. Background, large print and specks can spoil a reading, so a reading that does not add up
-  // is tried again (cut to the paper, then smaller) and the best one is kept.
-  function readCanvas(worker, list) {
-    var c = list[list.length - 1], rest = list.slice(1), sizes = [0.7, 0.55], best = '', top = -1;
+  // is tried again (cleaned, cut to the paper, then smaller) and the best one is kept.
+  function readCanvas(worker, makers) {
+    var rest = makers.slice(), sizes = [0.7, 0.55], best = '', top = -1, c = null;
     function keep(r) { var t = (r && r.data && r.data.text) || '', n = score(t); if (n > top) { top = n; best = t; } }
+    function end() { free(c); c = null; return best; }
     function next() {
-      if (top >= 10000) return best;
-      if (rest.length) return worker.recognize(rest.shift()).then(function (r) { keep(r); return next(); });
-      if (!sizes.length) return best;
+      if (top >= 10000) return end();
+      if (rest.length) { free(c); c = rest.shift()(); return worker.recognize(c).then(function (r) { keep(r); return next(); }); }
+      if (!sizes.length) return end();
       var k = sizes.shift(), d = document.createElement('canvas'); d.width = Math.max(1, Math.round(c.width * k)); d.height = Math.max(1, Math.round(c.height * k));
       d.getContext('2d').drawImage(c, 0, 0, d.width, d.height);
-      return worker.recognize(d).then(function (r) { d.width = d.height = 0; keep(r); return next(); });
+      return worker.recognize(d).then(function (r) { free(d); keep(r); return next(); });
     }
-    return worker.recognize(list[0]).then(function (r) { keep(r); return next(); });
+    return Promise.resolve().then(next).then(null, function (e) { free(c); throw e; });
   }
   // Reads the text of one or more pictures (canvases or bitmaps) on this phone. Nothing is kept.
   function readImages(list) {
@@ -144,7 +188,7 @@
         return p.then(function () { return item.load ? item.load() : item; }).then(function (it) {
           var c;
           try { c = versions(it.src, it.w, it.h); } catch (e) { if (item.free) item.free(); throw e; }
-          return readCanvas(worker, c).then(function (text) { drop(c); if (item.free) item.free(); out.push(text); }, function (e) { drop(c); if (item.free) item.free(); throw e; });
+          return readCanvas(worker, c).then(function (text) { if (item.free) item.free(); out.push(text); }, function (e) { if (item.free) item.free(); throw e; });
         });
       }, Promise.resolve());
     }).then(function () { return worker.terminate(); }).then(function () { return out.join('\n'); }, function (e) { if (worker) { try { worker.terminate(); } catch (e2) { /* ignore */ } } throw e; });
@@ -180,7 +224,8 @@
       go.addEventListener('click', function () {
         if (!video.videoWidth) return;
         go.disabled = true; msg.textContent = 'Reading the bill…';
-        var shots = versions(video, video.videoWidth, video.videoHeight); stop();
+        var still = document.createElement('canvas'); still.width = video.videoWidth; still.height = video.videoHeight; still.getContext('2d').drawImage(video, 0, 0);
+        var shots = versions(still, still.width, still.height); stop();
         loadLib().then(function () {
           if (done) throw new Error('cancelled');
           return window.Tesseract.createWorker('deu', 1, { workerPath: OCR + 'worker.min.js', corePath: OCR, langPath: OCR, gzip: false, workerBlobURL: false, cacheMethod: 'none' });
@@ -189,12 +234,12 @@
           if (done) { try { w.terminate(); } catch (e) { /* ignore */ } worker = null; throw new Error('cancelled'); }
           return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }).then(function () { return readCanvas(w, shots); });
         }).then(function (text) {
-          drop(shots);
+          free(still);
           if (done) return;
           if (text.replace(/\s/g, '').length < 8) { if (worker) { worker.terminate(); worker = null; } start('No text found. Try again with more light and the bill flat.'); return; }
           finish(null, text);
         }).catch(function (e) {
-          drop(shots);
+          free(still);
           if (done) return;
           if (worker) { try { worker.terminate(); } catch (e2) { /* ignore */ } worker = null; }
           start((e && e.message ? e.message : 'The bill could not be read.') + ' You can try again or paste the text.');
