@@ -135,7 +135,8 @@ for (const size of SIZES) {
       await click(page, '[data-act="opensec"][data-id="veg"]');
       await click(page, '[data-act="toggle"][data-id="onions"]');
       await click(page, '[data-act="toggle"][data-id="garlic"]');
-      assert.equal(await page.locator('.card.on select').count(), 2);
+      assert.equal(await page.locator('.list .irow.on select').count(), 2);
+      assert.equal(await page.locator('main .card').count(), 0, 'a section is a list, not cards');
       await fits('section'); await shot('2-section');
       await click(page, '[data-act="chip"][data-id="household"]');
       assert.match(await page.locator('h1').innerText(), /Household/);
