@@ -29,23 +29,24 @@
       if (v > best) { best = v; cutAt = i; gap = mf - mb; }
     }
     if (gap < 50) return null;
-    function run(len, share) { // longest stretch of mostly bright columns or rows; small breaks (folds, print) are bridged
+    function run(len, share, min) { // longest stretch of mostly bright columns or rows; small breaks (folds, print) are bridged
       var bestA = 0, bestB = -1, a = -1, last = -1, t, max = Math.max(2, Math.round(len * 0.04));
       for (t = 0; t < len; t++) {
-        if (share(t) < 0.45) continue;
+        if (share(t) < min) continue;
         if (a < 0 || t - last > max) a = t;
         last = t; if (last - a > bestB - bestA) { bestA = a; bestB = last; }
       }
       return [bestA, bestB + 1];
     }
-    var cols = run(sw, function (cx) { var m = 0, y; for (y = 0; y < sh; y++) if (g[y * sw + cx] > cutAt) m++; return m / sh; });
+    var cols = run(sw, function (cx) { var m = 0, y; for (y = 0; y < sh; y++) if (g[y * sw + cx] > cutAt) m++; return m / sh; }, 0.3);
     if (cols[1] - cols[0] < sw * 0.2) return null;
-    var rows = run(sh, function (ry) { var m = 0, cx; for (cx = cols[0]; cx < cols[1]; cx++) if (g[ry * sw + cx] > cutAt) m++; return m / (cols[1] - cols[0]); });
+    var rows = run(sh, function (ry) { var m = 0, cx; for (cx = cols[0]; cx < cols[1]; cx++) if (g[ry * sw + cx] > cutAt) m++; return m / (cols[1] - cols[0]); }, 0.45);
     if (rows[1] - rows[0] < sh * 0.3) return null;
     if ((cols[1] - cols[0]) * (rows[1] - rows[0]) > n * 0.85) return null;
     var pad = Math.round(Math.max(sw, sh) * 0.015);
     var x0 = Math.max(0, cols[0] - pad), x1 = Math.min(sw, cols[1] + pad), y0 = Math.max(0, rows[0] - pad), y1 = Math.min(sh, rows[1] + pad);
-    return { x: Math.floor(x0 / k), y: Math.floor(y0 / k), w: Math.min(w, Math.ceil((x1 - x0) / k)), h: Math.min(h, Math.ceil((y1 - y0) / k)) };
+    var px = Math.floor(x0 / k), py = Math.floor(y0 / k);
+    return { x: px, y: py, w: Math.min(w - px, Math.ceil((x1 - x0) / k)), h: Math.min(h - py, Math.ceil((y1 - y0) / k)) };
   }
   // grey, stretched contrast, enough pixels for small print
   function prepare(src, w, h) {

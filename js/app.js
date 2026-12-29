@@ -974,6 +974,7 @@
       if (l.skip) return;
       var o = { till: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind };
       if (l.hand) o.hand = true;
+      if (l.kind === 'item' && !l.checked && l.read != null && l.flags.indexOf('guess') !== -1) o.guess = l.read;
       if (l.kind === 'item') {
         if (l.isNew && sameName(l.newName)) { l.id = sameName(l.newName).id; l.isNew = false; l.user = true; }
         if (l.isNew) {
@@ -1386,9 +1387,11 @@
       var lines = h.bill.lines.map(function (l) { return billLine({ name: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind }, cands, planned); }).map(function (x, k) {
         var was = h.bill.lines[k]; if (was.hand) x.hand = true;
         if (x.kind === 'item' && was.id && itemBy[was.id]) { x.id = was.id; x.how = 'saved'; x.flags = []; x.checked = true; }
+        if (x.kind === 'item' && typeof was.guess === 'number') { x.read = was.guess; x.flags = ['guess']; x.checked = false; }
         return x;
       });
       U.sub = 'bill'; U.bill = { i: i, step: 'check', editing: true, shop: h.shop || '', text: '', msg: '', total: h.bill.total, lines: lines }; recheckBill();
+      lines.forEach(function (l) { if (overBill(l)) l.checked = false; });
     },
     newline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; recheckBill(); U.sheet = null; nextCheck(k, need); },
     skipline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.skip = true; recheckBill(); U.sheet = null; nextCheck(k, need); },

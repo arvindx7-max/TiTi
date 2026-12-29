@@ -177,3 +177,50 @@ test('v8 the same bill file can be chosen a second time', async () => {
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('v8 review: a misread long total word counts too', () => {
+  for (const word of ['ENDBETRAC', 'ZAHLBETRAC', 'GESAMTBETRAG'.replace('A', '4')]) {
+    const r = BILL.parseBill(`TESTALPHA 1,29 A\nTESTBETA 2,00 A\n${word} 3,29`);
+    assert.equal(r.total, 3.29, word);
+    assert.equal(r.lines.length, 2, word);
+  }
+});
+test('v8 review: a receipt lower than half of the photo is still cut out', async () => {
+  const { page, ctx } = await open();
+  const box = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 800; c.height = 1000; const x = c.getContext('2d');
+    x.fillStyle = '#303030'; x.fillRect(0, 0, 800, 1000); x.fillStyle = '#f4f4f4'; x.fillRect(250, 300, 300, 380);
+    return window.TITI_SCAN.paperBox(c, 800, 1000);
+  });
+  assert.ok(box && box.y > 250 && box.y <= 302 && box.y + box.h >= 678 && box.y + box.h < 740, JSON.stringify(box));
+  await ctx.close();
+});
+test('v8 review: a saved guess or an impossible price is asked about again on correction', async () => {
+  const { page, ctx, errors } = await open();
+  await page.evaluate(() => {
+    const S = window.__TITI.state();
+    S.history = [{ ts: Date.now(), items: [['Test Item Alpha', 1, 'generic-bag', 'pc', '']] }];
+    localStorage.setItem('titi-v1', JSON.stringify(S));
+  });
+  await page.reload();
+  const openTrip = async () => { await nav(page, 'settings'); await click(page, '[data-act="openhist"]'); await click(page, '[data-act="day"]'); };
+  await openTrip();
+  await click(page, '[data-act="addbill"]');
+  await page.fill('#billtext', 'TESTALPHA 81,29 A\nTESTBETA 2,00 A\nSUMME 9,99');
+  await click(page, '[data-act="readbill"]');
+  await click(page, '[data-act="savebill"]');
+  await click(page, '[data-act="savebill"]');
+  assert.equal((await state(page)).history[0].bill.lines[0].guess, 81.29);
+  await openTrip();
+  if (!(await page.locator('[data-act="editbill"]').count())) await click(page, '[data-act="day"]');
+  await click(page, '[data-act="editbill"]');
+  assert.match(await page.locator('main').innerText(), /price read as 81,29/);
+  // a saved price above the whole bill
+  await page.evaluate(() => { const S = window.__TITI.state(); const l = S.history[0].bill.lines[1]; delete S.history[0].bill.lines[0].guess; l.price = 50; l.id = 'onions'; localStorage.setItem('titi-v1', JSON.stringify(S)); });
+  await page.reload();
+  await openTrip();
+  await click(page, '[data-act="editbill"]');
+  assert.match(await page.locator('main').innerText(), /PLEASE CHECK[\s\S]*more than the whole bill/i);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

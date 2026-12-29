@@ -21,9 +21,9 @@
   // "SUMNE 12,34" or "5UMME EUR 12,34": the word before the total with one letter misread, standing alone before the amount
   function nearTotal(line, p) {
     var w = norm(line.slice(0, p.at)).replace(/[:.]+/g, ' ').replace(/(^|\s)(eur|€)(?=\s|$)/g, ' ').trim();
-    if (!/^[a-z0-9]{4,7}$/.test(w)) return false;
+    if (!/^[a-z0-9]{4,12}$/.test(w)) return false;
     var f = w.replace(/5/g, 's').replace(/0/g, 'o').replace(/1/g, 'l');
-    return ['summe', 'total', 'gesamt'].some(function (t) { return lev1(f, t); });
+    return ['summe', 'total', 'gesamt', 'endbetrag', 'zahlbetrag', 'gesamtbetrag'].some(function (t) { return lev1(f, t); });
   }
   // A product whose name starts with "Total" is not the end of the bill.
   function totalName(n) {
