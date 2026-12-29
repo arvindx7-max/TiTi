@@ -13,12 +13,48 @@
       document.head.appendChild(s);
     });
   }
+  // The part of a photo that holds the bill: the largest bright block on a darker background. null = use the whole picture.
+  function paperBox(src, w, h) {
+    var k = Math.min(1, 320 / Math.max(w, h)), sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
+    var c = document.createElement('canvas'); c.width = sw; c.height = sh;
+    var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, sw, sh);
+    var d = x.getImageData(0, 0, sw, sh).data, n = sw * sh, g = new Uint8Array(n), hist = new Float64Array(256), i, sum = 0;
+    c.width = c.height = 0;
+    for (i = 0; i < n; i++) { g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; hist[g[i]]++; sum += g[i]; }
+    // Otsu: the grey level that best splits paper from background
+    var wb = 0, sb = 0, best = 0, cutAt = 128, gap = 0;
+    for (i = 0; i < 256; i++) {
+      wb += hist[i]; if (!wb) continue; if (wb === n) break;
+      sb += i * hist[i]; var mb = sb / wb, mf = (sum - sb) / (n - wb), v = wb * (n - wb) * (mb - mf) * (mb - mf);
+      if (v > best) { best = v; cutAt = i; gap = mf - mb; }
+    }
+    if (gap < 50) return null;
+    function run(len, share) { // longest stretch of mostly bright columns or rows; small breaks (folds, print) are bridged
+      var bestA = 0, bestB = -1, a = -1, last = -1, t, max = Math.max(2, Math.round(len * 0.04));
+      for (t = 0; t < len; t++) {
+        if (share(t) < 0.45) continue;
+        if (a < 0 || t - last > max) a = t;
+        last = t; if (last - a > bestB - bestA) { bestA = a; bestB = last; }
+      }
+      return [bestA, bestB + 1];
+    }
+    var cols = run(sw, function (cx) { var m = 0, y; for (y = 0; y < sh; y++) if (g[y * sw + cx] > cutAt) m++; return m / sh; });
+    if (cols[1] - cols[0] < sw * 0.2) return null;
+    var rows = run(sh, function (ry) { var m = 0, cx; for (cx = cols[0]; cx < cols[1]; cx++) if (g[ry * sw + cx] > cutAt) m++; return m / (cols[1] - cols[0]); });
+    if (rows[1] - rows[0] < sh * 0.3) return null;
+    if ((cols[1] - cols[0]) * (rows[1] - rows[0]) > n * 0.85) return null;
+    var pad = Math.round(Math.max(sw, sh) * 0.015);
+    var x0 = Math.max(0, cols[0] - pad), x1 = Math.min(sw, cols[1] + pad), y0 = Math.max(0, rows[0] - pad), y1 = Math.min(sh, rows[1] + pad);
+    return { x: Math.floor(x0 / k), y: Math.floor(y0 / k), w: Math.min(w, Math.ceil((x1 - x0) / k)), h: Math.min(h, Math.ceil((y1 - y0) / k)) };
+  }
   // grey, stretched contrast, enough pixels for small print
   function prepare(src, w, h) {
     if (!(w > 0 && h > 0)) throw new Error('This picture could not be opened. Try a JPG, PNG or PDF.');
+    var box = paperBox(src, w, h) || { x: 0, y: 0, w: w, h: h };
+    w = box.w; h = box.h;
     var k = Math.min(2200 / Math.max(w, h), 2);
     var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-    var x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height);
+    var x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, box.x, box.y, box.w, box.h, 0, 0, c.width, c.height);
     var im = x.getImageData(0, 0, c.width, c.height), d = im.data, hist = new Uint32Array(256), i, g;
     for (i = 0; i < d.length; i += 4) { g = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; d[i] = g; hist[g]++; }
     var n = c.width * c.height, lo = 0, hi = 255, acc = 0;
@@ -140,5 +176,5 @@
       start();
     });
   }
-  window.TITI_SCAN = { supported: supported, open: open, readImages: readImages };
+  window.TITI_SCAN = { paperBox: paperBox, supported: supported, open: open, readImages: readImages };
 })();

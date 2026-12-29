@@ -50,6 +50,7 @@ for (const size of SIZES) {
       const id = S.meals[0].id;
       assert.equal(S.meals[0].scratch.length, 2);
       assert.deepEqual(S.meals[0].rest, ['garlic']);
+      await click(page, `[data-act="mealview"][data-meal="${id}"]`);
       await click(page, `[data-act="mode"][data-meal="${id}"][data-mode="scratch"]`);
       await click(page, `[data-act="addmeal"][data-meal="${id}"]`);
       S = await state(page);
@@ -79,6 +80,7 @@ test('v6 Hot pot, editing a built-in meal and bringing a deleted one back', asyn
   const browser = await launch('chromium');
   t.after(() => browser.close());
   const { page, errors } = await open(browser, SIZES[0], 'light');
+  await click(page, '[data-act="mealview"][data-meal="hotpot"]');
   await click(page, '[data-act="addmeal"][data-meal="hotpot"]');
   let S = await state(page);
   assert.ok(S.sel['hotpot-base'] && S.sel['sliced-meat'] && S.sel['napa-cabbage']);

@@ -48,7 +48,7 @@ for (const size of SIZES) for (const scheme of SCHEMES) test(`v7 shop name at an
   await page.getByText('History', { exact: false }).first().click();
   await page.locator('[data-act="day"]').first().click();
   await page.locator('[data-act="addbill"]').click();
-  await page.fill('#billtext', 'Test Item Gamma 81,29\nSUMME 5,55');
+  await page.fill('#billtext', 'Test Item Gamma 81,29\nSUMME 1,00');
   await page.getByText('Read pasted text').click();
   assert.equal(await page.locator('#billshop').inputValue(), 'Test Shop One');
   assert.match(await page.locator('main').innerText(), /more than the whole bill/);
@@ -84,7 +84,7 @@ test('v7.1 misread tax letter, barcode behind marks and a price with the euro si
 });
 
 test('v7.1 prices are left alone when the total cannot be matched', () => {
-  const r = BILL.parseBill('Test Item Alpha 81,11\nSUMME 9,99');
+  const r = BILL.parseBill('Test Item Alpha 81,11\nSUMME 0,50');
   assert.equal(r.lines[0].price, 81.11);
   assert.equal(r.lines[0].read, undefined);
 });
