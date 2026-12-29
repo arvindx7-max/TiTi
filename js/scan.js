@@ -49,9 +49,9 @@
     return { x: px, y: py, w: Math.min(w - px, Math.ceil((x1 - x0) / k)), h: Math.min(h - py, Math.ceil((y1 - y0) / k)) };
   }
   // grey, stretched contrast, enough pixels for small print
-  function prepare(src, w, h) {
+  function prepare(src, w, h, box) {
     if (!(w > 0 && h > 0)) throw new Error('This picture could not be opened. Try a JPG, PNG or PDF.');
-    var box = paperBox(src, w, h) || { x: 0, y: 0, w: w, h: h };
+    box = box || { x: 0, y: 0, w: w, h: h };
     w = box.w; h = box.h;
     var k = Math.min(2200 / Math.max(w, h), 2);
     var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
@@ -104,6 +104,33 @@
     c.width = c.height = 0;
     return out;
   }
+  // The whole picture first; a copy cut to the paper is the second try.
+  function versions(src, w, h) {
+    var out = [prepare(src, w, h)], box = paperBox(src, w, h);
+    if (box) out.push(prepare(src, w, h, box));
+    return out;
+  }
+  function drop(list) { list.forEach(function (c) { c.width = c.height = 0; }); }
+  // How usable a reading is: it adds up, it has a total, it has lines.
+  function score(text) {
+    var r = window.TITI_BILL.parseBill(text);
+    return (r.ok ? 10000 : 0) + (r.total != null ? 1000 : 0) + r.lines.length * 10 - (r.total != null ? Math.min(9, Math.round(Math.abs(r.sum - r.total))) : 0);
+  }
+  // Reads one picture. Background, large print and specks can spoil a reading, so a reading that does not add up
+  // is tried again (cut to the paper, then smaller) and the best one is kept.
+  function readCanvas(worker, list) {
+    var c = list[list.length - 1], rest = list.slice(1), sizes = [0.7, 0.55], best = '', top = -1;
+    function keep(r) { var t = (r && r.data && r.data.text) || '', n = score(t); if (n > top) { top = n; best = t; } }
+    function next() {
+      if (top >= 10000) return best;
+      if (rest.length) return worker.recognize(rest.shift()).then(function (r) { keep(r); return next(); });
+      if (!sizes.length) return best;
+      var k = sizes.shift(), d = document.createElement('canvas'); d.width = Math.max(1, Math.round(c.width * k)); d.height = Math.max(1, Math.round(c.height * k));
+      d.getContext('2d').drawImage(c, 0, 0, d.width, d.height);
+      return worker.recognize(d).then(function (r) { d.width = d.height = 0; keep(r); return next(); });
+    }
+    return worker.recognize(list[0]).then(function (r) { keep(r); return next(); });
+  }
   // Reads the text of one or more pictures (canvases or bitmaps) on this phone. Nothing is kept.
   function readImages(list) {
     var worker = null, out = [];
@@ -116,8 +143,8 @@
       return list.reduce(function (p, item) {
         return p.then(function () { return item.load ? item.load() : item; }).then(function (it) {
           var c;
-          try { c = prepare(it.src, it.w, it.h); } catch (e) { if (item.free) item.free(); throw e; }
-          return worker.recognize(c).then(function (r) { c.width = c.height = 0; if (item.free) item.free(); out.push((r && r.data && r.data.text) || ''); }, function (e) { c.width = c.height = 0; if (item.free) item.free(); throw e; });
+          try { c = versions(it.src, it.w, it.h); } catch (e) { if (item.free) item.free(); throw e; }
+          return readCanvas(worker, c).then(function (text) { drop(c); if (item.free) item.free(); out.push(text); }, function (e) { drop(c); if (item.free) item.free(); throw e; });
         });
       }, Promise.resolve());
     }).then(function () { return worker.terminate(); }).then(function () { return out.join('\n'); }, function (e) { if (worker) { try { worker.terminate(); } catch (e2) { /* ignore */ } } throw e; });
@@ -153,22 +180,21 @@
       go.addEventListener('click', function () {
         if (!video.videoWidth) return;
         go.disabled = true; msg.textContent = 'Reading the bill…';
-        var canvas = prepare(video, video.videoWidth, video.videoHeight); stop();
+        var shots = versions(video, video.videoWidth, video.videoHeight); stop();
         loadLib().then(function () {
           if (done) throw new Error('cancelled');
           return window.Tesseract.createWorker('deu', 1, { workerPath: OCR + 'worker.min.js', corePath: OCR, langPath: OCR, gzip: false, workerBlobURL: false, cacheMethod: 'none' });
         }).then(function (w) {
           worker = w;
           if (done) { try { w.terminate(); } catch (e) { /* ignore */ } worker = null; throw new Error('cancelled'); }
-          return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }).then(function () { return w.recognize(canvas); });
-        }).then(function (r) {
-          canvas.width = canvas.height = 0;
+          return w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }).then(function () { return readCanvas(w, shots); });
+        }).then(function (text) {
+          drop(shots);
           if (done) return;
-          var text = (r && r.data && r.data.text) || '';
           if (text.replace(/\s/g, '').length < 8) { if (worker) { worker.terminate(); worker = null; } start('No text found. Try again with more light and the bill flat.'); return; }
           finish(null, text);
         }).catch(function (e) {
-          canvas.width = canvas.height = 0;
+          drop(shots);
           if (done) return;
           if (worker) { try { worker.terminate(); } catch (e2) { /* ignore */ } worker = null; }
           start((e && e.message ? e.message : 'The bill could not be read.') + ' You can try again or paste the text.');

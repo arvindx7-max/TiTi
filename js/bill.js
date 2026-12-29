@@ -7,7 +7,7 @@
   function r2(x) { return Math.round(x * 100) / 100; }
   var TOTAL_RE = /^(summe|gesamt|gesamtbetrag|endbetrag|zu zahlen|zahlbetrag|total)\b/;
   var SKIP_RE = /^(zwischensumme|subtotal|ec|karte|bar|girocard|visa|mastercard|maestro|rueckgeld|zahlung|mwst|ust|steuer|netto|brutto|ihr einkauf|vielen dank|bon|beleg|kasse|datum|uhrzeit|tel|www|steuernr|ust id)\b/;
-  var DEPOSIT_RE = /\b(pfand|leergut|leerg|einweg|mehrweg)\b/;
+  var DEPOSIT_RE = /\b(pfand|leergut|leerg|einweg|mehrweg)\b|^\W?fand\b/; // "fand": the P is often lost on faded paper
   var DISCOUNT_RE = /\b(rabatt|coupon\w*|gutschein|preisvorteil|aktion|sparen|nachlass)\b/;
   var VOID_RE = /\b(storno|void|korrektur)\b/;
   var NOISE = ['bio', 'frisch', 'frische', 'lose', 'stk', 'stueck', 'st', 'pck', 'pkg', 'pk', 'kg', 'g', 'ml', 'l', 'eur', 'x', 'ca', 'gr', 'kl', 'mini', 'maxi', 'xl'];
@@ -18,9 +18,14 @@
 
   // a space read inside the price at the end of a line: "1, 29" or "1 ,29"
   function closeGap(line) { return line.replace(/(\d)(?:\s+([.,])\s*|([.,])\s+)(\d{2})(?=-?\s*(?:eur|€)?(?:\s*[a-c0-38])?\s*\*?\s*$)/i, function (m, a, b, c, d) { return a + (b || c) + d; }); }
+  // Specks beside the paper are read as short junk after the price: "6,99 B   | \", or "4,99B" read as "4,998.  &".
+  function trimTail(line) {
+    return line.replace(/(\d[.,]\d{2})\s+\d%\s*$/, '$1 B') // a tax letter read as a percent figure
+      .replace(/(\d{1,4}\s?[.,]\s?\d{2})(?:\s?\*?\s?[AB]|\s?\*?8)[.,]?\s{2,}(?!.*\d[.,]\d{2}).{1,12}$/, '$1 B');
+  }
   // "SUMNE 12,34" or "5UMME EUR 12,34": the word before the total with one letter misread, standing alone before the amount
   function nearTotal(line, p) {
-    var w = norm(line.slice(0, p.at)).replace(/[:.]+/g, ' ').replace(/(^|\s)(eur|€)(?=\s|$)/g, ' ').trim();
+    var w = norm(line.slice(0, p.at)).replace(/[:.]+/g, ' ').replace(/(^|\s)(eur|€)(?=\s|$)/g, ' ').replace(/[^a-z0-9]+/g, '');
     if (!/^[a-z0-9]{4,12}$/.test(w)) return false;
     var f = w.replace(/5/g, 's').replace(/0/g, 'o').replace(/1/g, 'l');
     return ['summe', 'total', 'gesamt', 'endbetrag', 'zahlbetrag', 'gesamtbetrag'].some(function (t) { return lev1(f, t); });
@@ -103,7 +108,7 @@
   }
   // Reads the whole text. Returns { lines, total, sum, ok, date }.
   function parseBill(text) {
-    var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return trimTail(l.trim()).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
     var lines = [], total = null, pending = null, names = [], prices = [], i;
     var last = null, dep = null, ahead = null; // the item on the line just above, and an amount line waiting for the item below
     function fits(it, a) { return Math.abs(r2(a.q * a.up) - it.price) <= 0.02; }

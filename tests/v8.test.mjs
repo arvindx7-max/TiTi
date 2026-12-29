@@ -224,3 +224,15 @@ test('v8 review: a saved guess or an impossible price is asked about again on co
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('v8 specks read behind the price do not lose the line', () => {
+  const r = BILL.parseBill('TESTALPHA 0,75              4,99B.  & }:\nTESTBETA             2,00 B    3\nTESTGAMMA      0,98 9%\n| SUMAE €    7,97 9%');
+  assert.deepEqual(r.lines.map((l) => l.price), [4.99, 2, 0.98]);
+  assert.equal(r.total, 7.97);
+  // a second amount after the tax letter is left alone
+  assert.equal(BILL.parseBill('TESTALPHA 1,29 B    2,58\nSUMME 2,58').lines[0].price, 2.58);
+});
+test('v8 an amount followed by other text is still not a line', () => {
+  const r = BILL.parseBill('TESTALPHA 1,29 A\ntestbeta €2,75     ET,\nSUMME 1,29');
+  assert.equal(r.lines.length, 1);
+});
