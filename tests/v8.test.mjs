@@ -237,3 +237,8 @@ test('v8 an amount followed by other text is still not a line', () => {
   const r = BILL.parseBill('TESTALPHA 1,29 A\ntestbeta €2,75     ET,\nSUMME 1,29');
   assert.equal(r.lines.length, 1);
 });
+test('v8.2 a deposit marked *B and a dot after the tax letter are read', () => {
+  const r = BILL.parseBill('TESTALPHA 1,29 B.\nTESTBETA 2,29 B:\nPFAND 0, 15*B\nSUMME 3,73');
+  assert.deepEqual(r.lines.map((l) => [l.kind, l.price]), [['item', 1.29], ['item', 2.29], ['deposit', 0.15]]);
+  assert.equal(r.ok, true);
+});

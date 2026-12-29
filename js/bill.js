@@ -12,15 +12,16 @@
   var VOID_RE = /\b(storno|void|korrektur)\b/;
   var NOISE = ['bio', 'frisch', 'frische', 'lose', 'stk', 'stueck', 'st', 'pck', 'pkg', 'pk', 'kg', 'g', 'ml', 'l', 'eur', 'x', 'ca', 'gr', 'kl', 'mini', 'maxi', 'xl'];
   // price at the end of a line, e.g. "1,29 A", "1,29 A *", "1,29 EUR", "0,25-" (a minus behind the number)
-  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?(?:\s*[a-c1-3]|\s+[08])?\s*\*?\s*$/i; // a tax letter B is often read as 8, sometimes as 0
+  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?(?:\s*\*?\s*[abc][.:;]?|\s*[1-3]|\s+[08])?\s*\*?\s*$/i; // a tax letter B is often read as 8, sometimes as 0; deposit lines print it as *B
   // "2 x 1,29" or "0,512 kg x 2,99 EUR/kg": the amount and the unit price, at the start of a line or after a name
   var QTY = /(\d+(?:[.,]\d+)?)\s*(kg|g|l|stk|st|stueck|pck)?\s*[x*]\s*(\d{1,4}[.,]\d{2})\s*(?:eur|€)?\s*(?:\/\s*(kg|l|stk|st|pck)\.?)?/i;
 
   // a space read inside the price at the end of a line: "1, 29" or "1 ,29"
-  function closeGap(line) { return line.replace(/(\d)(?:\s+([.,])\s*|([.,])\s+)(\d{2})(?=-?\s*(?:eur|€)?(?:\s*[a-c0-38])?\s*\*?\s*$)/i, function (m, a, b, c, d) { return a + (b || c) + d; }); }
+  function closeGap(line) { return line.replace(/(\d)(?:\s+([.,])\s*|([.,])\s+)(\d{2})(?=-?\s*(?:eur|€)?(?:\s*\*?\s*[a-c0-38][.:;]?)?\s*\*?\s*$)/i, function (m, a, b, c, d) { return a + (b || c) + d; }); }
   // Specks beside the paper are read as short junk after the price: "6,99 B   | \", or "4,99B" read as "4,998.  &".
   function trimTail(line) {
     return line.replace(/(\d[.,]\d{2})\s+\d%\s*$/, '$1 B') // a tax letter read as a percent figure
+      .replace(/(\d[.,]\d{2})8[.:;]+$/, '$1 B') // "4,99B." read as "4,998."
       .replace(/(\d{1,4}\s?[.,]\s?\d{2})(?:\s?\*?\s?[AB]|\s?\*?8)[.,]?\s{2,}(?!.*\d[.,]\d{2}).{1,12}$/, '$1 B');
   }
   // "SUMNE 12,34" or "5UMME EUR 12,34": the word before the total with one letter misread, standing alone before the amount
