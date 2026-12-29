@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v7.1';
+  var VERSION = 'v8';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -218,8 +218,12 @@
     s.meals = (Array.isArray(s.meals) ? s.meals : []).map(cleanMeal).filter(Boolean);
     return s;
   }
+  var SAVEFAIL = false;
   function save(quiet) {
-    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked: keep working in memory */ }
+    try { localStorage.setItem(KEY, JSON.stringify(S)); SAVEFAIL = false; }
+    catch (e) { // storage full or blocked: keep working in memory, but say so once
+      if (!SAVEFAIL) { SAVEFAIL = true; setTimeout(function () { say('Could not save on this phone. Storage may be full.'); render(); }, 0); }
+    }
     mirrorSoon();
     if (!quiet && SYNC) SYNC.changed();
   }
@@ -380,6 +384,25 @@
     return '<label class="qty"><span class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Amount of ' + esc(c.name) + '</span><select data-qty="' + esc(c.id) + '" aria-label="Amount of ' + esc(c.name) + '">' + groups + '</select>' + I.chev + '</label>';
   }
   function weekStats() { var all = selIds(), done = all.filter(function (c) { return S.picked[c.id]; }).length; return { n: all.length, done: done }; }
+  // A two-column picture card: + adds the item, then the tick takes it off again and the amount sits beside it.
+  function itemCard(c) {
+    var on = !!S.sel[c.id], ed = !!U.editing, de = S.pref.de !== false ? deOf(c) : '';
+    var h = '<div class="irow card' + (on && !ed ? ' on' : '') + '" data-row="' + esc(c.id) + '">' + pic(picOfItem(c)) +
+      '<div class="tx"><div class="nm">' + esc(c.name) + '</div>' + (de ? '<div class="de">' + esc(de) + '</div>' : '') + (c.alt ? '<div class="sub">' + esc(c.alt) + '</div>' : '') + '</div><div class="foot">';
+    if (ed) h += '<button class="ebtn" data-act="edititem" data-id="' + esc(c.id) + '" aria-label="Edit ' + esc(c.name) + '">' + I.pencil + '</button>';
+    else h += '<button class="chk" data-act="toggle" data-id="' + esc(c.id) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Remove ' : 'Add ') + esc(c.name) + (on ? ' from this week' : ' to this week') + '"><span>' + (on ? I.check : I.plus) + '</span></button>' + (on ? qtySelect(c) : '');
+    return h + '</div></div>';
+  }
+  // Items that were on the most trips.
+  function buyOften() {
+    var n = {}, order = [];
+    S.history.forEach(function (d) {
+      var seen = {};
+      (d.items || []).forEach(function (x) { var id = tripIdOf(x); if (!id || !itemBy[id] || seen[id]) return; seen[id] = true; if (!n[id]) { n[id] = 0; order.push(id); } n[id]++; });
+    });
+    return order.sort(function (a, b) { return n[b] - n[a]; }).slice(0, 4).map(function (id) { return itemBy[id]; });
+  }
+  var HERO = ['tomatoes', 'bananas', 'bread', 'broccoli', 'milk'];
   function viewPlan() {
     var h = '';
     if (U.section) {
@@ -387,9 +410,10 @@
       if (!sec) { U.section = null; return viewPlan(); }
       var rows = secItems(sec.id);
       h += viewPageHead(sec.name, { tools: true, addAria: 'Add item to ' + sec.name, sub: rows.length + (rows.length === 1 ? ' item' : ' items') });
+      h += '<div class="secchips" role="group" aria-label="Sections">' + S.secs.map(function (s) { return '<button data-act="chip" data-id="' + esc(s.id) + '" aria-pressed="' + (s.id === sec.id) + '">' + esc(s.name) + '</button>'; }).join('') + '</div>';
       h += '<main>' + (U.editing ? '<div class="hint">Edit mode · tap the pencil on an item to rename it, change its picture, unit or section</div>' : '');
       if (!rows.length) h += '<div class="empty">No items in this section yet. Tap + to add one.</div>';
-      h += '<div class="list">' + rows.map(function (c) { return rowItem(c, false); }).join('') + '</div></main>';
+      h += '<div class="cards">' + rows.map(itemCard).join('') + '</div></main>';
       return h;
     }
     h += viewHome();
@@ -405,35 +429,38 @@
     }
     var st = weekStats();
     if (!U.editing) {
-      h += '<button class="week" data-act="openshop">' + I.leaf + '<span class="pillin">' + I.cal + '<span><span class="wt">This Week</span><span class="ws">' + (st.n ? st.n + ' items · ' + st.done + ' shopped' : 'Nothing planned yet') + '</span></span></span>' +
-        ring(76, st.n ? st.done / st.n : 0, st.n ? Math.round(100 * st.done / st.n) + '%' : '0%', st.done + '/' + st.n) + '<span style="color:var(--muted)">' + I.right + '</span></button>';
+      h += '<button class="week" data-act="openshop"><span class="wtx"><span class="wt serif">This Week</span><span class="ws">' + (st.n ? st.n + ' items · ' + st.done + ' shopped' : 'Nothing planned yet') + '</span><span class="open">Open list ' + I.right + '</span></span>' +
+        '<span class="art" aria-hidden="true">' + HERO.map(pic).join('') + '</span></button>';
     } else h += '<div class="hint">Edit mode · tap a section to rename it, change its picture or delete it</div>';
-    h += '<div class="grid">' + S.secs.map(function (s, i) {
+    h += '<div class="grid circles">' + S.secs.map(function (s, i) {
       var items = secItems(s.id), on = items.filter(function (c) { return S.sel[c.id]; }).length;
-      return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '">' + pic(picOfSec(s)) + '<span class="tx"><span class="nm">' + esc(s.name) + '</span><span class="ct">' + items.length + (items.length === 1 ? ' item' : ' items') + (on && !U.editing ? '<span class="on">' + on + ' this week</span>' : '') + '</span></span>' + (U.editing ? I.pencil : '') + '</button>';
+      return '<button class="tile" style="' + tint(i) + '" data-act="opensec" data-id="' + esc(s.id) + '"><span class="disc">' + pic(picOfSec(s)) + (U.editing ? '<span class="mark">' + I.pencil + '</span>' : on ? '<span class="on">' + on + '<span class="vh"> this week</span></span>' : '') + '</span><span class="nm">' + esc(s.name) + '</span><span class="vh">' + countWord(items.length) + '</span></button>';
     }).join('') + '</div>';
+    var often = U.editing ? [] : buyOften();
+    if (often.length) h += '<h2 class="serif often">Buy often</h2><div class="cards">' + often.map(itemCard).join('') + '</div>';
     return h + '</main>';
   }
   function viewShop() {
-    var all = selIds(), st = weekStats(), h = viewPageHead('Shopping List', { sub: all.length ? all.length + ' items this week' : '' }).replace('data-act="back"', 'data-act="gohome"');
-    h += '<main>';
+    var all = selIds(), st = weekStats(), h = viewPageHead('Shopping List', { sub: all.length ? all.length + ' items this week' : '' }).replace('data-act="back"', 'data-act="gohome"')
+      .replace('<span class="spacer"></span>', '<button class="rbtn" data-act="menu" aria-label="More actions" aria-expanded="' + U.menu + '">' + I.dots + '</button>');
+    if (U.menu) h += '<div class="menu" role="menu"><button role="menuitem" data-act="selall">' + (all.length && st.done === all.length ? 'Clear all' : 'Select all') + '</button><button role="menuitem" data-act="mark">Mark as Shopped</button><button role="menuitem" class="rmi" data-act="rmticked"' + (st.done ? '' : ' disabled') + '>Remove ticked from list' + (st.done ? ' (' + st.done + ')' : '') + '</button></div>';
+    h += '<main class="shop">';
     var lt = U.lastTrip && S.history.filter(function (x) { return x.ts === U.lastTrip; })[0];
     if (lt) h += '<button class="alt" data-act="shopname" data-ts="' + (Number(lt.ts) || 0) + '">' + (lt.shop ? 'Shop: ' + esc(lt.shop) + ' · change' : 'Trip saved · add shop name') + '</button>';
     if (!all.length) h += '<div class="empty">' + pic('generic-basket') + 'Nothing to buy yet. Choose items in Plan or add a meal, and they appear here.</div>';
     else {
-      h += costLine(all);
-      h += '<div class="prog">' + ring(92, st.n ? st.done / st.n : 0, st.done + '/' + st.n, 'shopped') + '<div class="r"><div class="l"><span>Items Shopped</span><span>' + (st.n - st.done) + ' left</span></div><div class="bar"><i style="width:' + (st.n ? 100 * st.done / st.n : 0) + '%"></i></div><button class="primary" data-act="mark"' + (st.done ? '' : ' disabled') + '>Mark as Shopped</button></div></div>';
+      h += '<div class="summary">' + costLine(all) + '<div class="stats"><span><b>' + st.n + '</b>Total</span><span><b>' + (st.n - st.done) + '</b>Remaining</span><span><b>' + st.done + '</b>Shopped</span></div>' +
+        '<button class="primary" data-act="mark"' + (st.done ? '' : ' disabled') + '>Mark as Shopped</button></div>';
       S.secs.forEach(function (s) {
         var rows = all.filter(function (c) { return c.sec === s.id; });
         if (!rows.length) return;
-        h += '<div class="secl">' + esc(s.name) + '</div><div class="list" style="margin-top:6px">' + rows.map(function (c) {
+        h += '<div class="secl ghead"><span>' + esc(s.name) + '</span><b>' + countWord(rows.length) + '</b></div><div class="list" style="margin-top:6px">' + rows.map(function (c) {
           var p = !!S.picked[c.id];
-          return '<button class="srow" data-act="pick" data-id="' + esc(c.id) + '" aria-pressed="' + p + '"><span class="cb">' + (p ? I.check : '') + '</span><span class="tx"><span class="nm">' + esc(c.name) + '<span class="q">' + esc(qtyLabel(c.id)) + '</span></span>' + (S.pref.de !== false && deOf(c) ? '<span class="de" style="display:block">' + esc(deOf(c)) + '</span>' : '') + (c.alt ? '<span class="sub" style="display:block">' + esc(c.alt) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>';
+          return '<button class="srow" data-act="pick" data-id="' + esc(c.id) + '" aria-pressed="' + p + '">' + pic(picOfItem(c)) + '<span class="tx"><span class="nm">' + esc(c.name) + '<span class="q">' + esc(qtyLabel(c.id)) + '</span></span>' + (S.pref.de !== false && deOf(c) ? '<span class="de" style="display:block">' + esc(deOf(c)) + '</span>' : '') + (c.alt ? '<span class="sub" style="display:block">' + esc(c.alt) + '</span>' : '') + '</span><span class="cb">' + (p ? I.check : '') + '</span></button>';
         }).join('') + '</div>';
       });
     }
-    h += '</main><div class="shopbar">' + (U.menu ? '<div class="menu" role="menu"><button role="menuitem" data-act="selall">' + (all.length && st.done === all.length ? 'Clear all' : 'Select all') + '</button><button role="menuitem" data-act="mark">Mark as Shopped</button><button role="menuitem" class="rmi" data-act="rmticked"' + (st.done ? '' : ' disabled') + '>Remove ticked from list' + (st.done ? ' (' + st.done + ')' : '') + '</button></div>' : '') +
-      '<button class="rbtn" data-act="buyagain" aria-label="Buy again from last trip"' + (S.history.length ? '' : ' disabled') + '>' + I.cart + '</button><button class="rbtn" data-act="menu" aria-label="More actions" aria-expanded="' + U.menu + '">' + I.dots + '</button></div>';
+    h += '</main><div class="shopbar"><button class="fab" data-act="buyagain" aria-label="Buy again from last trip"' + (S.history.length ? '' : ' disabled') + '>' + I.cart + '</button></div>';
     return h;
   }
   function modeOf(m) { return S.mode[m.id] || (m.modes.length ? m.modes[m.modes.length - 1].id : ''); }
@@ -460,20 +487,33 @@
   }
   function found(ids) { return ids.map(resolve).filter(function (x, k, a) { return x && a.indexOf(x) === k; }); }
   function names(ids) { return ids.map(function (i) { return itemBy[i] ? itemBy[i].name : ''; }).filter(Boolean).join(', '); }
+  function mealWay(m) { return m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null; }
+  function mealTools(m) {
+    return '<div class="mtools"><button class="primary" data-act="mealopen" data-meal="' + m.id + '" aria-label="Edit ' + esc(m.name) + '">Edit</button><button class="del' + (U.armDel === m.id ? ' arm' : '') + '" data-act="mealdel" data-meal="' + m.id + '">' + (U.armDel === m.id ? 'Tap again to delete “' + esc(m.name) + '”' : 'Delete “' + esc(m.name) + '”') + '</button></div>';
+  }
+  function viewMeal(m) {
+    var md = mealWay(m), ids = found((md ? md.ids : []).concat(m.rest)), mine = mealIds(m).length;
+    var h = viewPageHead(m.name, { sub: countWord(ids.length) + (m.own ? ' · your meal' : '') }).replace('<span class="spacer"></span>', '<button class="rbtn" data-act="mealopen" data-meal="' + m.id + '" aria-label="Edit ' + esc(m.name) + '">' + I.pencil + '</button>');
+    h += '<main><div class="hero">' + pic(m.pic) + '</div>';
+    if (md) h += '<div class="seg" role="group" aria-label="' + esc(m.modeLabel) + '">' + m.modes.map(function (x) { return '<button data-act="mode" data-meal="' + m.id + '" data-mode="' + x.id + '" aria-pressed="' + (md.id === x.id) + '">' + esc(x.label) + '</button>'; }).join('') + '</div>';
+    var list = function (title, part) {
+      var f = found(part); if (!f.length) return '';
+      return '<div class="secl">' + esc(title) + '</div>' + f.map(function (i) { var c = itemBy[i], d = S.sel[i] || smartDefault(c); return '<div class="brow">' + pic(picOfItem(c)) + '<span class="tx"><span class="nm">' + esc(c.name) + '</span></span><b>' + esc(fmtQty(d.q, d.u)) + '</b></div>'; }).join('');
+    };
+    if (md) h += list(md.title, md.ids);
+    h += list(md ? 'Rest of the ingredients' : 'Ingredients', m.rest) + '</main><div class="cta">';
+    if (mine) h += '<button class="primary undo' + (U.armMeal === m.id ? ' armed' : '') + '" data-act="rmmeal" data-meal="' + m.id + '">' + (U.armMeal === m.id ? (mealOnly(m).length ? 'Tap again to remove ' + countWord(mealOnly(m).length) : 'Tap again · items stay, another meal needs them') : 'Added · tap to remove') + '</button>';
+    else h += '<button class="primary" data-act="addmeal" data-meal="' + m.id + '">Add ' + esc(m.name) + ' to Shop</button>';
+    return h + '</div>';
+  }
   function viewMeals() {
     var ed = !!U.mealEdit;
+    if (U.meal) { var open = mealById(U.meal); if (open) return viewMeal(open); U.meal = null; }
     var h = viewPageHead('Meals').replace('data-act="back"', 'data-act="gohome"').replace('<span class="spacer"></span>', '<div class="pair"><button class="rbtn' + (ed ? ' on' : '') + '" data-act="mealedit" aria-pressed="' + ed + '" aria-label="' + (ed ? 'Finish editing' : 'Edit meals') + '">' + I.pencil + '</button><button class="rbtn" data-act="mealadd" aria-label="New meal">' + I.plus + '</button></div>') + '<main>';
     var list = allMeals();
     list.forEach(function (m) {
-      var md = m.modes.length ? (m.modes.filter(function (x) { return x.id === modeOf(m); })[0] || m.modes[0]) : null;
-      var ids = found((md ? md.ids : []).concat(m.rest));
-      h += '<div class="mcard"><div class="h">' + pic(m.pic) + '<div><div class="serif n">' + esc(m.name) + '</div><div class="c">' + countWord(ids.length) + (m.own ? ' · your meal' : '') + '</div></div></div>';
-      if (m.modes.length) h += '<div class="seg" role="group" aria-label="' + esc(m.modeLabel) + '">' + m.modes.map(function (x) { return '<button data-act="mode" data-meal="' + m.id + '" data-mode="' + x.id + '" aria-pressed="' + (md.id === x.id) + '">' + esc(x.label) + '</button>'; }).join('') + '</div>';
-      h += '<div class="d">' + (md ? '<b>' + esc(md.title) + '</b>' + esc(names(found(md.ids))) : '') + '<b>' + (md ? 'Rest of the ingredients' : 'Ingredients') + '</b>' + esc(names(found(m.rest))) + '</div>';
-      var mine = mealIds(m).length;
-      if (ed) h += '<div class="mtools"><button class="primary" data-act="mealopen" data-meal="' + m.id + '" aria-label="Edit ' + esc(m.name) + '">Edit</button><button class="del' + (U.armDel === m.id ? ' arm' : '') + '" data-act="mealdel" data-meal="' + m.id + '">' + (U.armDel === m.id ? 'Tap again to delete “' + esc(m.name) + '”' : 'Delete “' + esc(m.name) + '”') + '</button></div></div>';
-      else if (mine) h += '<button class="primary undo' + (U.armMeal === m.id ? ' armed' : '') + '" data-act="rmmeal" data-meal="' + m.id + '">' + (U.armMeal === m.id ? (mealOnly(m).length ? 'Tap again to remove ' + countWord(mealOnly(m).length) : 'Tap again · items stay, another meal needs them') : 'Added · tap to remove') + '</button></div>';
-      else h += '<button class="primary" data-act="addmeal" data-meal="' + m.id + '">Add ' + esc(m.name) + ' to Shop</button></div>';
+      var md = mealWay(m), ids = found((md ? md.ids : []).concat(m.rest));
+      h += '<div class="mcard"><button class="open" data-act="mealview" data-meal="' + m.id + '"><span class="hero">' + pic(m.pic) + '</span><span class="h"><span class="tx"><span class="serif n">' + esc(m.name) + '</span><span class="c">' + countWord(ids.length) + (m.own ? ' · your meal' : '') + (mealIds(m).length ? ' · <strong>added</strong>' : '') + '</span></span><span class="go">' + I.right + '</span></span></button>' + (ed ? mealTools(m) : '') + '</div>';
     });
     if (!list.length) h += '<div class="empty">' + pic('generic-bag') + 'No meals. Tap + to add one.</div>';
     if (ed && S.meals.some(function (r) { return r.del && builtMeal(r.id); })) h += '<button class="alt" data-act="mealback">Bring back deleted built-in meals</button>';
@@ -544,7 +584,8 @@
     S.history.forEach(function (d, i) {
       var dt = new Date(d.ts), open = U.openDay === i;
       h += '<div class="hday"><button data-act="day" data-i="' + i + '" aria-expanded="' + open + '"><span class="badge"><span class="m">' + esc(dt.toLocaleDateString('en-GB', { month: 'short' })) + '</span><span class="dd">' + dt.getDate() + '</span></span><span class="tx"><span class="dt">' + esc(dt.toLocaleDateString('en-GB', DAYF)) + '</span>' + (h_sub(d) ? '<span class="tsub">' + h_sub(d) + '</span>' : '') + '<span class="strip">' + d.items.slice(0, 6).map(function (x) { return pic(x[2]); }).join('') + '</span></span>' + I.chev + '</button>';
-      if (open) h += '<div class="body">' + (d.bill ? viewBillDay(d, i) : esc(d.items.map(function (x) { return x[0] + ' ' + fmtQty(x[1], x[3]); }).join(' · ')) + '<button class="primary alt2" data-act="addbill" data-i="' + i + '">Add bill</button>') + '<button class="alt" data-act="shopname" data-i="' + i + '">' + (d.shop ? 'Change shop name' : 'Add shop name') + '</button><button class="primary" data-act="again" data-i="' + i + '">Buy again</button></div>';
+      if (open) h += '<div class="body">' + (d.bill ? viewBillDay(d, i) : esc(d.items.map(function (x) { return x[0] + ' ' + fmtQty(x[1], x[3]); }).join(' · ')) + '<button class="primary alt2" data-act="addbill" data-i="' + i + '">Add bill</button>') + '<button class="primary" data-act="again" data-i="' + i + '">Buy again</button><div class="pairb">' + (d.bill ? '<button class="alt" data-act="editbill" data-i="' + i + '">Correct this bill</button>' : '') + '<button class="alt" data-act="shopname" data-i="' + i + '">' + (d.shop ? 'Change shop name' : 'Add shop name') + '</button></div>' +
+        (d.bill ? '<button class="del' + (U.rmBill === i ? ' arm' : '') + '" data-act="rmbill" data-i="' + i + '">' + (U.rmBill === i ? 'Tap again to remove this bill' : 'Remove this bill') + '</button>' : '') + '</div>';
       if (U.histEdit) h += '<div class="hdel"><button class="del' + (U.delTrip === d.ts ? ' arm' : '') + '" data-act="deltrip" data-ts="' + (Number(d.ts) || 0) + '">' + (U.delTrip === d.ts ? 'Tap again to delete the trip of ' + esc(dt.toLocaleDateString('en-GB', DAYF)) + (d.bill ? ' and its bill' : '') : 'Delete this trip') + '</button></div>';
       h += '</div>';
     });
@@ -710,9 +751,16 @@
       return '<button data-act="tab" data-tab="' + t[0] + '"' + (U.tab === t[0] ? ' aria-current="page"' : '') + (badge ? ' aria-label="Shop, ' + left + ' to buy"' : '') + '><span class="ico">' + I[t[2]] + badge + '</span><span>' + t[1] + '</span><i></i></button>';
     }).join('') + '</nav>';
     // the same screen drawn again (a background refresh, a tap inside it) keeps its place instead of jumping to the top
-    var view = [U.tab, U.sub, U.section, U.bill && U.bill.step, !!U.query].join('|'), old = app.querySelector('main'), keep = old && view === U.view ? old.scrollTop : 0;
+    var view = [U.tab, U.sub, U.section, U.meal, U.bill && U.bill.step, !!U.query].join('|'), old = app.querySelector('main'), keep = old && view === U.view ? old.scrollTop : 0;
     U.view = view;
+    var chips = app.querySelector('.secchips'), cx = chips ? chips.scrollLeft : 0;
     app.innerHTML = (U.welcome ? viewWelcome() : body + nav) + (U.flash ? '<div class="flash" role="status">' + esc(U.flash) + '</div>' : '') + viewSheet();
+    var row = app.querySelector('.secchips');
+    if (row) { // the chosen section chip stays in sight
+      row.scrollLeft = cx;
+      var cur = row.querySelector('[aria-pressed="true"]');
+      if (cur && (cur.offsetLeft < row.scrollLeft || cur.offsetLeft + cur.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = cur.offsetLeft - 16;
+    }
     if (keep) { var mm = app.querySelector('main'); if (mm) mm.scrollTop = keep; }
     if (U.focusP) { U.focusP = false; var pi = document.getElementById('psearch'); if (pi) pi.focus(); }
     if (keepQ) { var q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } } }
@@ -759,6 +807,12 @@
     picked.forEach(function (c) { delete S.sel[c.id]; delete S.picked[c.id]; unown(c.id); });
     save(); say('Logged to History · ' + picked.length + ' items');
     U.lastTrip = S.history[0].ts;
+  }
+  // Puts a trip's items on the list again. An item is found by its id, so renaming it does not lose it.
+  function buyFrom(d) {
+    var n = 0;
+    d.items.forEach(function (x) { var c = itemBy[tripIdOf(x)] || sameName(x[0]); if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] || 'pc' }; n++; } });
+    return n;
   }
   function addMany(ids) {
     var n = 0; ids.forEach(function (i) { var c = itemBy[i]; if (c && !S.sel[c.id]) { setSel(c, true); n++; } });
@@ -813,7 +867,9 @@
       secItems(sh.id).forEach(function (c) { delete S.sel[c.id]; delete S.picked[c.id]; unown(c.id); });
       S.items = S.items.filter(function (c) { return c.sec !== sh.id; }); S.secs = S.secs.filter(function (s) { return s.id !== sh.id; });
     } else { delete S.sel[sh.id]; delete S.picked[sh.id]; unown(sh.id); S.items = S.items.filter(function (c) { return c.id !== sh.id; }); }
-    index(); save(); say(sh.kind === 'section' ? 'Section deleted' : 'Item deleted'); U.sheet = null;
+    index();
+    Object.keys(S.learn).forEach(function (k) { if (!itemBy[S.learn[k]]) delete S.learn[k]; });
+    save(); say(sh.kind === 'section' ? 'Section deleted' : 'Item deleted'); U.sheet = null;
   }
   // ---------- v4: prices, bills, spending, backup ----------
   function eur(v) { try { return v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }); } catch (e) { return (Math.round(v * 100) / 100).toFixed(2) + ' EUR'; } }
@@ -856,9 +912,11 @@
   function titleCase(s) { return s.toLowerCase().replace(/(^|\s)([a-zäöü])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
   function tripIdOf(x) { if (x[4]) return x[4]; var k = norm(x[0]); for (var i = 0; i < S.items.length; i++) if (norm(S.items[i].name) === k) return S.items[i].id; return null; }
   function plannedIds(h) { var out = []; ((h && !h.unplanned && h.items) || []).forEach(function (x) { var id = tripIdOf(x); if (id && itemBy[id] && out.indexOf(id) === -1) out.push(id); }); return out; }
+  // Learned till names of items that no longer exist must not block matching.
+  function learned() { var o = {}; Object.keys(S.learn).forEach(function (k) { if (itemBy[S.learn[k]]) o[k] = S.learn[k]; }); return o; }
   function billLine(l, cands, planned) {
     var o = { till: l.name, qty: l.qty, unit: l.unit, price: l.price, read: l.read, kind: l.kind, flags: l.flags || [], id: null, how: 'none', cands: [], skip: false, isNew: false, newName: '', user: false };
-    if (l.kind === 'item') { var m = BILL.matchName(l.name, cands, S.learn, planned); o.id = m.id && itemBy[m.id] ? m.id : null; o.how = m.how; o.cands = m.cands; }
+    if (l.kind === 'item') { var m = BILL.matchName(l.name, cands, learned(), planned); o.id = m.id && itemBy[m.id] ? m.id : null; o.how = m.how; o.cands = m.cands; }
     return o;
   }
   // Planned items of this trip that no bill line is linked to yet.
@@ -916,6 +974,7 @@
       if (l.skip) return;
       var o = { till: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind };
       if (l.hand) o.hand = true;
+      if (l.kind === 'item' && !l.checked && l.read != null && l.flags.indexOf('guess') !== -1) o.guess = l.read;
       if (l.kind === 'item') {
         if (l.isNew && sameName(l.newName)) { l.id = sameName(l.newName).id; l.isNew = false; l.user = true; }
         if (l.isNew) {
@@ -973,8 +1032,7 @@
     if (r.extra.length) s += '<div class="secl">' + (h.unplanned ? 'On the bill' : 'Extra, not planned') + '</div>' + r.extra.map(function (x) { return row(x, esc(fmtQty(x.q, x.u))); }).join('');
     if (r.not.length) s += '<div class="secl">Not bought</div>' + r.not.map(function (x) { return row(x, 'planned ' + esc(fmtQty(x.pq, x.pu)) + ' · not on the bill'); }).join('');
     if (t.other) s += '<div class="bsum2">Deposit and discounts: ' + esc(eur(t.other)) + '</div>';
-    s += '<button class="primary alt2" data-act="editbill" data-i="' + i + '">Correct this bill</button>';
-    return s + '<button class="del' + (U.rmBill === i ? ' arm' : '') + '" data-act="rmbill" data-i="' + i + '">' + (U.rmBill === i ? 'Tap again to remove this bill' : 'Remove this bill') + '</button>';
+    return s;
   }
   function viewBill() {
     var b = U.bill, h = S.history[b.i], dt = h ? new Date(h.ts).toLocaleDateString('en-GB', DAYF) : '';
@@ -1148,8 +1206,10 @@
   var ACT = {
     clearq: function () { U.query = ''; U.focusQ = true; },
     clearpq: function () { if (U.sheet) { U.sheet.pq = ''; U.focusP = true; } },
-    tab: function (t) { U.lastTrip = null; U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.mealEdit = false; U.armDel = null; U.sub = U.tab === 'settings' && U.bill && U.bill.step === 'check' ? 'bill' : null; U.histEdit = false; U.delTrip = null; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
-    back: function () { if (U.section) { U.section = null; U.editing = false; } },
+    tab: function (t) { U.meal = null; U.lastTrip = null; U.confirmRm = false; U.armMeal = null; U.tab = t.dataset.tab; U.mealEdit = false; U.armDel = null; U.sub = U.tab === 'settings' && U.bill && U.bill.step === 'check' ? 'bill' : null; U.histEdit = false; U.delTrip = null; U.menu = false; if (U.tab !== 'plan') U.editing = false; if (U.tab === 'plan') U.section = null; U.query = ''; },
+    back: function () { if (U.tab === 'meals') { U.meal = null; U.armMeal = null; } else if (U.section) { U.section = null; U.editing = false; } },
+    chip: function (t) { U.section = t.dataset.id; },
+    mealview: function (t) { U.meal = t.dataset.meal; U.armDel = null; U.armMeal = null; },
     openhist: function () { U.sub = 'history'; U.openDay = -1; U.histEdit = false; U.delTrip = null; },
     histedit: function () { U.histEdit = !U.histEdit; U.delTrip = null; },
     deltrip: function (t) {
@@ -1181,8 +1241,8 @@
     menu: function () { U.menu = !U.menu; },
     selall: function () { var all = selIds(), every = all.length && all.every(function (c) { return S.picked[c.id]; }); all.forEach(function (c) { if (every) delete S.picked[c.id]; else S.picked[c.id] = true; }); U.menu = false; save(); },
     mark: function () { U.menu = false; shoppedFlow(); },
-    buyagain: function () { if (!S.history.length) return; var n = 0; S.history[0].items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); say(n ? 'Added ' + n + ' items from the last trip' : 'Those items are already on the list'); },
-    again: function (t) { var d = S.history[+t.dataset.i], n = 0; d.items.forEach(function (x) { var c = S.items.filter(function (k) { return k.name === x[0]; })[0]; if (c && !S.sel[c.id]) { S.sel[c.id] = { q: x[1], u: x[3] }; n++; } }); save(); U.tab = 'shop'; say(n ? 'Added ' + n + ' items to Shop' : 'Those items are already on the list'); },
+    buyagain: function () { if (!S.history.length) return; var n = buyFrom(S.history[0]); save(); say(n ? 'Added ' + n + ' items from the last trip' : 'Those items are already on the list'); },
+    again: function (t) { var d = S.history[+t.dataset.i], n = buyFrom(d); save(); U.tab = 'shop'; say(n ? 'Added ' + n + ' items to Shop' : 'Those items are already on the list'); },
     day: function (t) { U.delTrip = null; var i = +t.dataset.i; U.openDay = U.openDay === i ? -1 : i; },
     mode: function (t) { U.armMeal = null; S.mode[t.dataset.meal] = t.dataset.mode; save(); },
     mealedit: function () { U.mealEdit = !U.mealEdit; U.armDel = null; U.armMeal = null; },
@@ -1216,6 +1276,7 @@
     ingrm: function (t) { var sh = U.sheet, l = sh[t.dataset.l], i = l.indexOf(t.dataset.id); if (i !== -1) l.splice(i, 1); },
     ingnew: function () {
       var sh = U.sheet, name = sh.pq.trim(); if (!name) return;
+      var twin = sameName(name); if (twin) { if (sh[sh.list].indexOf(twin.id) === -1) sh[sh.list].push(twin.id); sh.pq = ''; return; }
       var rec = { id: uid('i'), name: name, de: '', alias: '', sec: newItemSec(sh), alt: '', pic: autoPic(name) || '', auto: true };
       S.items.push(rec); noteUnmatched(name, false); index(); save(); sh[sh.list].push(rec.id); sh.pq = '';
     },
@@ -1323,8 +1384,14 @@
     editbill: function (t) {
       var i = +t.dataset.i, h = S.history[i]; if (!h || !h.bill) return;
       var cands = candidates(), planned = plannedIds(h);
-      var lines = h.bill.lines.map(function (l) { return billLine({ name: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind }, cands, planned); }).map(function (x, k) { if (h.bill.lines[k].hand) x.hand = true; return x; });
+      var lines = h.bill.lines.map(function (l) { return billLine({ name: l.till, qty: l.qty, unit: l.unit, price: l.price, kind: l.kind }, cands, planned); }).map(function (x, k) {
+        var was = h.bill.lines[k]; if (was.hand) x.hand = true;
+        if (x.kind === 'item' && was.id && itemBy[was.id]) { x.id = was.id; x.how = 'saved'; x.flags = []; x.checked = true; }
+        if (x.kind === 'item' && typeof was.guess === 'number') { x.read = was.guess; x.flags = ['guess']; x.checked = false; }
+        return x;
+      });
       U.sub = 'bill'; U.bill = { i: i, step: 'check', editing: true, shop: h.shop || '', text: '', msg: '', total: h.bill.total, lines: lines }; recheckBill();
+      lines.forEach(function (l) { if (overBill(l)) l.checked = false; });
     },
     newline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; recheckBill(); U.sheet = null; nextCheck(k, need); },
     skipline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.skip = true; recheckBill(); U.sheet = null; nextCheck(k, need); },

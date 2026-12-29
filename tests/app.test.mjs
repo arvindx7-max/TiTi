@@ -8,6 +8,8 @@ let server;
 test.before(async () => { server = await serve(); });
 test.after(() => server.srv.close());
 
+// v8: a meal's buttons are on its own screen
+const showMeal = async (page, id) => { await page.locator('nav button', { hasText: 'Meals' }).click(); await page.locator(`[data-act="mealview"][data-meal="${id}"]`).click(); };
 for (const kind of kinds) {
   for (const size of SIZES) {
     for (const scheme of SCHEMES) {
@@ -106,7 +108,7 @@ for (const kind of kinds) {
         });
 
         await t.test('meals add ingredients to shop', async () => {
-          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await showMeal(page, 'pizza');
           await page.locator('[data-act="mode"][data-meal="pizza"][data-mode="scratch"]').click();
           await page.locator('[data-act="addmeal"][data-meal="pizza"]').click();
           assert.ok(await page.locator('.srow').count() >= 8);
@@ -137,10 +139,10 @@ for (const kind of kinds) {
           assert.equal(await rows(), r0 - 1);
           assert.match(await page.locator('.flash').textContent(), /^1 item removed from Shop$/);
           // meals: undo the pizza, keep what the burger also needs
-          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await showMeal(page, 'burger');
           await page.locator('[data-act="mode"][data-meal="burger"][data-mode="scratch"]').click();
           await page.locator('[data-act="addmeal"][data-meal="burger"]').click();
-          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await showMeal(page, 'burger');
           assert.equal(await page.locator('[data-act="rmmeal"][data-meal="burger"]').count(), 1);
           const info = await page.evaluate(() => {
             const S = window.__TITI.state(), pz = (S.mealAdded.pizza || []).filter((i) => S.sel[i]), bg = S.mealAdded.burger || [];
@@ -148,7 +150,7 @@ for (const kind of kinds) {
           });
           const shared = info.shared;
           assert.ok(shared.length > 0, JSON.stringify(await page.evaluate(() => ({ a: window.__TITI.state().mealAdded, m: window.__TITI.state().mode }))));
-          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await showMeal(page, 'pizza');
           // B5: the page keeps its scroll position when the button arms
           await page.evaluate(() => { document.querySelector('main').scrollTop = 120; });
           const before = await page.evaluate(() => document.querySelector('main').scrollTop);
@@ -166,6 +168,7 @@ for (const kind of kinds) {
           const sel = await page.evaluate(() => Object.keys(window.__TITI.state().sel));
           for (const i of shared) assert.ok(sel.includes(i), 'shared item stays for the burger: ' + i);
           assert.equal(await page.locator('[data-act="addmeal"][data-meal="pizza"]').count(), 1);
+          await showMeal(page, 'burger');
           await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
           await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
           const sel2 = await page.evaluate(() => Object.keys(window.__TITI.state().sel));
@@ -177,9 +180,9 @@ for (const kind of kinds) {
           await page.locator('nav button', { hasText: 'Plan' }).click();
           const id = await page.evaluate(() => { const b = MEALS.find((m) => m.id === 'burger'); return b.rest[0]; });
           await page.evaluate((i) => { const S = window.__TITI.state(); S.sel[i] = { q: 1, u: 'pc' }; }, id);
-          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await showMeal(page, 'burger');
           await page.locator('[data-act="addmeal"][data-meal="burger"]').click();
-          await page.locator('nav button', { hasText: 'Meals' }).click();
+          await showMeal(page, 'burger');
           await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
           await page.locator('[data-act="rmmeal"][data-meal="burger"]').click();
           assert.ok(await page.evaluate((i) => !!window.__TITI.state().sel[i], id), 'hand-planned item stays');

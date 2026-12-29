@@ -100,8 +100,7 @@ test('sync: two phones stay in step, the server only holds scrambled data', asyn
 
   // phone B joins with the code
   await joinWith(b, code);
-  await b.waitForSelector('.syncst');
-  assert.match(await b.locator('.syncst').textContent(), /Synced/);
+  await b.locator('.syncst', { hasText: 'Synced' }).waitFor();
   await closeSheet(b);
   assert.equal(await b.locator('.tile').count(), 14);
 

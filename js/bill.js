@@ -7,15 +7,34 @@
   function r2(x) { return Math.round(x * 100) / 100; }
   var TOTAL_RE = /^(summe|gesamt|gesamtbetrag|endbetrag|zu zahlen|zahlbetrag|total)\b/;
   var SKIP_RE = /^(zwischensumme|subtotal|ec|karte|bar|girocard|visa|mastercard|maestro|rueckgeld|zahlung|mwst|ust|steuer|netto|brutto|ihr einkauf|vielen dank|bon|beleg|kasse|datum|uhrzeit|tel|www|steuernr|ust id)\b/;
-  var DEPOSIT_RE = /\b(pfand|leergut|leerg|einweg|mehrweg)\b/;
+  var DEPOSIT_RE = /\b(pfand|leergut|leerg|einweg|mehrweg)\b|^\W?fand\b/; // "fand": the P is often lost on faded paper
   var DISCOUNT_RE = /\b(rabatt|coupon\w*|gutschein|preisvorteil|aktion|sparen|nachlass)\b/;
   var VOID_RE = /\b(storno|void|korrektur)\b/;
   var NOISE = ['bio', 'frisch', 'frische', 'lose', 'stk', 'stueck', 'st', 'pck', 'pkg', 'pk', 'kg', 'g', 'ml', 'l', 'eur', 'x', 'ca', 'gr', 'kl', 'mini', 'maxi', 'xl'];
   // price at the end of a line, e.g. "1,29 A", "1,29 A *", "1,29 EUR", "0,25-" (a minus behind the number)
-  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?(?:\s*[a-c1-3]|\s+8)?\s*\*?\s*$/i; // a tax letter B is often read as 8
+  var PRICE_END = /(-?\d{1,4}[.,]\d{2})(-?)\s*(?:eur|€)?(?:\s*[a-c1-3]|\s+[08])?\s*\*?\s*$/i; // a tax letter B is often read as 8, sometimes as 0
   // "2 x 1,29" or "0,512 kg x 2,99 EUR/kg": the amount and the unit price, at the start of a line or after a name
   var QTY = /(\d+(?:[.,]\d+)?)\s*(kg|g|l|stk|st|stueck|pck)?\s*[x*]\s*(\d{1,4}[.,]\d{2})\s*(?:eur|€)?\s*(?:\/\s*(kg|l|stk|st|pck)\.?)?/i;
 
+  // a space read inside the price at the end of a line: "1, 29" or "1 ,29"
+  function closeGap(line) { return line.replace(/(\d)(?:\s+([.,])\s*|([.,])\s+)(\d{2})(?=-?\s*(?:eur|€)?(?:\s*[a-c0-38])?\s*\*?\s*$)/i, function (m, a, b, c, d) { return a + (b || c) + d; }); }
+  // Specks beside the paper are read as short junk after the price: "6,99 B   | \", or "4,99B" read as "4,998.  &".
+  function trimTail(line) {
+    return line.replace(/(\d[.,]\d{2})\s+\d%\s*$/, '$1 B') // a tax letter read as a percent figure
+      .replace(/(\d{1,4}\s?[.,]\s?\d{2})(?:\s?\*?\s?[AB]|\s?\*?8)[.,]?\s{2,}(?!.*\d[.,]\d{2}).{1,12}$/, '$1 B');
+  }
+  // "SUMNE 12,34" or "5UMME EUR 12,34": the word before the total with one letter misread, standing alone before the amount
+  function nearTotal(line, p) {
+    var w = norm(line.slice(0, p.at)).replace(/[:.]+/g, ' ').replace(/(^|\s)(eur|€)(?=\s|$)/g, ' ').replace(/[^a-z0-9]+/g, '');
+    if (!/^[a-z0-9]{4,12}$/.test(w)) return false;
+    var f = w.replace(/5/g, 's').replace(/0/g, 'o').replace(/1/g, 'l');
+    return ['summe', 'total', 'gesamt', 'endbetrag', 'zahlbetrag', 'gesamtbetrag'].some(function (t) { return lev1(f, t); });
+  }
+  // A product whose name starts with "Total" is not the end of the bill.
+  function totalName(n) {
+    if (!/^total\b/.test(n)) return false;
+    return n.replace(/-?\d+[.,]\d{2}.*$/, '').split(/[^a-z]+/).slice(1).some(function (w) { return w.length >= 3 && !/^(eur|betrag|zahlen|inkl|mwst|summe|artikel|positionen|gesamt|brutto|netto|sum|due|amount)$/.test(w); });
+  }
   function priceOf(line) {
     var m = PRICE_END.exec(line);
     if (!m) return null;
@@ -75,9 +94,21 @@
       l.flags.push('fixed');
     });
   }
+  // One line cannot cost more than the whole bill. When another line is also wrong the sum cannot confirm the fix,
+  // so the likely price is filled in and the line is left for the user to check.
+  function impossible(lines, total) {
+    var off = lines.reduce(function (a, l) { return l.price < 0 ? a - l.price : a; }, 0);
+    lines.forEach(function (l) {
+      if (l.kind !== 'item' || (l.qty != null && l.qty !== 1) || l.price <= total + off + 0.005) return;
+      var cents = Math.round(l.price * 100), rest = cents % Math.pow(10, String(cents).length - 1);
+      if (cents < 1000 || !rest || rest / 100 > total + off) return;
+      l.read = l.price; l.price = rest / 100; if (l.unitPrice != null) l.unitPrice = l.price;
+      l.flags = l.flags.filter(function (f) { return f !== 'big'; }); l.flags.push('guess');
+    });
+  }
   // Reads the whole text. Returns { lines, total, sum, ok, date }.
   function parseBill(text) {
-    var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return trimTail(l.trim()).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
     var lines = [], total = null, pending = null, names = [], prices = [], i;
     var last = null, dep = null, ahead = null; // the item on the line just above, and an amount line waiting for the item below
     function fits(it, a) { return Math.abs(r2(a.q * a.up) - it.price) <= 0.02; }
@@ -91,9 +122,14 @@
       ahead = null; lines.push(l); pending = null; return l;
     }
     for (i = 0; i < raw.length; i++) {
-      var line = raw[i], n = norm(line), p = priceOf(line), q, above = last, back = dep;
+      var line = closeGap(raw[i]), n = norm(line), p = priceOf(line), q, above = last, back = dep;
       last = null; dep = null;
-      if (TOTAL_RE.test(n)) { if (p) total = Math.abs(p.v); if (total != null) break; continue; }
+      if (TOTAL_RE.test(n) && !(p && totalName(n))) { if (p) total = Math.abs(p.v); if (total != null) break; continue; }
+      // a misread total word counts only when the amount is what the lines so far add up to, or more than any one of them
+      if (p && lines.length && nearTotal(line, p)) {
+        var run = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
+        if (Math.abs(run - p.v) <= 0.01 || lines.every(function (l) { return p.v > l.price + 0.005; })) { total = Math.abs(p.v); break; }
+      }
       if (SKIP_RE.test(n)) continue;
       if (p && VOID_RE.test(n)) {
         var amt = Math.abs(p.v), at = -1, k;
@@ -140,7 +176,7 @@
     if (!lines.some(function (l) { return l.kind === 'item'; }) && names.length && names.length === prices.length) {
       names.forEach(function (nm, k) { addItem(nm, 1, 'pc', prices[k], prices[k]); });
     }
-    if (total != null) repair(lines, total);
+    if (total != null) { repair(lines, total); impossible(lines, total); }
     var sum = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
     // faded paper: the word before the total is often unreadable. A lone price equal to the sum of the lines is the total.
     if (total == null && lines.length > 1 && prices.some(function (v) { return Math.abs(v - sum) <= 0.01; })) total = sum;
@@ -195,6 +231,11 @@
     while ((m = re.exec(src))) cut.push(m[1]);
     if (!tokens.length) return { id: null, how: 'none', cands: [] };
     if (learned && Object.prototype.hasOwnProperty.call(learned, key)) return { id: learned[key], how: 'learned', cands: [learned[key]] };
+    // a learned till name read with one wrong letter; only when all near names point to the same item
+    if (learned && key.length >= 6) {
+      var near = Object.keys(learned).filter(function (k) { return k.length >= 6 && lev1(k, key); }).map(function (k) { return learned[k]; });
+      if (near.length && near.every(function (id) { return id === near[0]; })) return { id: near[0], how: 'learned', cands: [near[0]] };
+    }
     var scored = [];
     cands.forEach(function (c) {
       // "not": words or word parts that show the line is something else (cole slaw is not lettuce)
