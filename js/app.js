@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v8';
+  var VERSION = 'v8.1';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -413,7 +413,7 @@
       h += '<div class="secchips" role="group" aria-label="Sections">' + S.secs.map(function (s) { return '<button data-act="chip" data-id="' + esc(s.id) + '" aria-pressed="' + (s.id === sec.id) + '">' + esc(s.name) + '</button>'; }).join('') + '</div>';
       h += '<main>' + (U.editing ? '<div class="hint">Edit mode · tap the pencil on an item to rename it, change its picture, unit or section</div>' : '');
       if (!rows.length) h += '<div class="empty">No items in this section yet. Tap + to add one.</div>';
-      h += '<div class="cards">' + rows.map(itemCard).join('') + '</div></main>';
+      h += '<div class="list">' + rows.map(function (c) { return rowItem(c, false); }).join('') + '</div></main>';
       return h;
     }
     h += viewHome();
