@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v8.2';
+  var VERSION = 'v8.3';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -585,7 +585,7 @@
       var dt = new Date(d.ts), open = U.openDay === i;
       h += '<div class="hday"><button data-act="day" data-i="' + i + '" aria-expanded="' + open + '"><span class="badge"><span class="m">' + esc(dt.toLocaleDateString('en-GB', { month: 'short' })) + '</span><span class="dd">' + dt.getDate() + '</span></span><span class="tx"><span class="dt">' + esc(dt.toLocaleDateString('en-GB', DAYF)) + '</span>' + (h_sub(d) ? '<span class="tsub">' + h_sub(d) + '</span>' : '') + '<span class="strip">' + d.items.slice(0, 6).map(function (x) { return pic(x[2]); }).join('') + '</span></span>' + I.chev + '</button>';
       if (open) h += '<div class="body">' + (d.bill ? viewBillDay(d, i) : esc(d.items.map(function (x) { return x[0] + ' ' + fmtQty(x[1], x[3]); }).join(' · ')) + '<button class="primary alt2" data-act="addbill" data-i="' + i + '">Add bill</button>') + '<button class="primary" data-act="again" data-i="' + i + '">Buy again</button><div class="pairb">' + (d.bill ? '<button class="alt" data-act="editbill" data-i="' + i + '">Correct this bill</button>' : '') + '<button class="alt" data-act="shopname" data-i="' + i + '">' + (d.shop ? 'Change shop name' : 'Add shop name') + '</button></div>' +
-        (d.bill ? '<button class="del' + (U.rmBill === i ? ' arm' : '') + '" data-act="rmbill" data-i="' + i + '">' + (U.rmBill === i ? 'Tap again to remove this bill' : 'Remove this bill') + '</button>' : '') + '</div>';
+        (d.bill ? '<button class="del' + (U.rmBill === i ? ' arm' : '') + '" data-act="rmbill" data-i="' + i + '">' + (U.rmBill === i ? 'Tap again to remove this bill' : 'Remove this bill') + '</button>' : '') + '<button class="alt" data-act="tripdate" data-ts="' + (Number(d.ts) || 0) + '">Change date</button></div>';
       if (U.histEdit) h += '<div class="hdel"><button class="del' + (U.delTrip === d.ts ? ' arm' : '') + '" data-act="deltrip" data-ts="' + (Number(d.ts) || 0) + '">' + (U.delTrip === d.ts ? 'Tap again to delete the trip of ' + esc(dt.toLocaleDateString('en-GB', DAYF)) + (d.bill ? ' and its bill' : '') : 'Delete this trip') + '</button></div>';
       h += '</div>';
     });
@@ -708,6 +708,8 @@
     if (sh.kind === 'price') return priceSheet(sh);
     if (sh.kind === 'shop') return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Shop name"><div class="top"><span class="serif tt">Where did you shop?</span><button data-act="closesheet">' + 'Cancel' + '</button></div>' +
       '<label class="fld">Shop name<input id="shopin" value="' + esc(sh.v) + '" maxlength="40" placeholder="e.g. Supermarket" autocomplete="off"></label><button class="primary" data-act="shopsave">Save shop name</button></div>';
+    if (sh.kind === 'tripdate') return '<button class="scrim" data-act="closesheet" aria-label="Close"></button><div class="sheet" role="dialog" aria-label="Date of the trip"><div class="top"><span class="serif tt">When did you shop?</span><button data-act="closesheet">Cancel</button></div>' +
+      '<label class="fld">Date of the trip<input id="tdin" type="date" max="' + ymd(new Date()) + '" value="' + esc(sh.v) + '"></label>' + (sh.msg ? '<p class="syncmsg" role="alert">' + esc(sh.msg) + '</p>' : '') + '<button class="primary" data-act="tripdatesave">Save date</button></div>';
     if (sh.kind === 'backup') return viewBackup(sh);
     if (sh.kind === 'unmatched') {
       var un = S.unmatched || [];
@@ -936,7 +938,7 @@
     if (!r.lines.length) { b.msg = 'No bill lines found. Try the scan again with more light, or paste the text.'; return; }
     b.lines = r.lines.map(function (l) { return billLine(l, cands, planned); });
     b.total = r.total; b.sum = r.sum; b.ok = r.ok; b.step = 'check'; b.msg = ''; b.warned = false; b.typed = false; b.leave = ''; b.touched = false;
-    if (b.fresh) b.date = r.date && r.date <= ymd(new Date()) ? r.date : ymd(new Date());
+    if (b.fresh) { b.dateUnread = !(r.date && r.date <= ymd(new Date())); b.date = b.dateUnread ? ymd(new Date()) : r.date; }
   }
   function recheckBill() { var b = U.bill; b.sum = Math.round(b.lines.reduce(function (a, x) { return a + (x.skip ? 0 : x.price); }, 0) * 100) / 100; b.ok = b.total != null && Math.abs(b.sum - b.total) <= 0.01; }
   // Links a bill line to an item; other lines with the same till name follow unless the user set them.
@@ -1049,7 +1051,7 @@
     }
     var chk = b.lines.filter(lineNeedsCheck), good = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip && !lineNeedsCheck(l); }), oth = b.lines.filter(function (l) { return l.kind !== 'item'; });
     hd += '<div class="bsum">' + billSum(b) + '</div>';
-    if (b.fresh) hd += '<label class="fld">Date of the trip<input id="billdate" type="date" value="' + esc(b.date) + '"></label>';
+    if (b.fresh) hd += '<label class="fld">Date of the trip<input id="billdate" type="date" value="' + esc(b.date) + '"></label>' + (b.dateUnread && !b.typed ? '<p class="syncp datenote" role="status">The date could not be read from the bill, so today is filled in. Please check it.</p>' : '');
     hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Supermarket" autocomplete="off"></label>';
     if (!b.ok || b.typed) hd += '<label class="fld">Total on the bill (EUR)<input id="billtotal" inputmode="decimal" value="' + esc(b.total != null ? String(b.total).replace('.', ',') : '') + '"></label>';
     function lrow(l) {
@@ -1270,6 +1272,24 @@
       var h = S.history.filter(function (x) { return x.ts === sh.ts; })[0], v = sh.v.trim().slice(0, 40);
       if (h) { if (v) h.shop = v; else delete h.shop; save(); }
       U.sheet = null; if (h) say('Saved');
+    },
+    tripdate: function (t) { var h = S.history.filter(function (x) { return x.ts === +t.dataset.ts; })[0]; if (h) U.sheet = { kind: 'tripdate', ts: h.ts, v: ymd(new Date(h.ts)), msg: '' }; },
+    // A trip is known by its time, so a new date gives it a new key: sync sees the old one removed and the new one added.
+    tripdatesave: function () {
+      var sh = U.sheet; if (!sh || sh.kind !== 'tripdate') return;
+      var el = document.getElementById('tdin'); if (el) sh.v = el.value;
+      var h = S.history.filter(function (x) { return x.ts === sh.ts; })[0]; if (!h) { U.sheet = null; return; }
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sh.v || '');
+      if (!m || sh.v > ymd(new Date())) { sh.msg = m ? 'The trip date cannot be in the future.' : 'Choose the date of the trip.'; return; }
+      if (sh.v !== ymd(new Date(h.ts))) {
+        var old = new Date(h.ts), ts = Math.min(new Date(+m[1], +m[2] - 1, +m[3], old.getHours(), old.getMinutes(), old.getSeconds(), old.getMilliseconds()).getTime(), Date.now());
+        while (S.history.some(function (x) { return x !== h && x.ts === ts; })) ts -= 1000;
+        if (U.lastTrip === h.ts) U.lastTrip = ts;
+        h.ts = ts; S.history.sort(function (a, b) { return b.ts - a.ts; });
+        U.openDay = S.history.indexOf(h); U.delTrip = null; U.rmBill = null;
+        save(); say('Date changed');
+      }
+      U.sheet = null;
     },
     ingsec: function (t) { U.sheet.sec = t.dataset.id; U.sheet.pq = ''; },
     ingtoggle: function (t) { var l = U.sheet[U.sheet.list], i = l.indexOf(t.dataset.id); if (i === -1) l.push(t.dataset.id); else l.splice(i, 1); },
@@ -1523,7 +1543,8 @@
     else if (t.id === 'billshop' && U.bill) U.bill.shop = t.value;
     else if (t.id === 'shopin' && U.sheet) U.sheet.v = t.value;
     else if ((t.id === 'alname' || t.id === 'alq' || t.id === 'alp') && U.sheet) U.sheet[t.id === 'alname' ? 'name' : t.id === 'alq' ? 'q' : 'p'] = t.value;
-    else if (t.id === 'billdate' && U.bill) U.bill.date = t.value;
+    else if (t.id === 'billdate' && U.bill) { U.bill.date = t.value; U.bill.dateUnread = false; }
+    else if (t.id === 'tdin' && U.sheet && U.sheet.kind === 'tripdate') { U.sheet.v = t.value; U.sheet.msg = ''; }
     else if (t.id === 'billtext' && U.bill) U.bill.text = t.value;
     else if ((t.id === 'lq' || t.id === 'lp') && U.sheet && U.bill) { U.bill.touched = true; var ln = U.bill.lines[U.sheet.k], nv = parseFloat(String(t.value).replace(',', '.')); if (isFinite(nv) && nv >= 0) { if (t.id === 'lq') ln.qty = nv; else { ln.price = Math.round(nv * 100) / 100; recheckBill(); } } }
     else if (t.id === 'pickq' && U.sheet) { U.sheet.pq = t.value; var pr = document.getElementById('pickres'); if (pr) pr.innerHTML = pickResults(U.sheet); }
