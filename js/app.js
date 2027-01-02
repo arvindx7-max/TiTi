@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v8.4';
+  var VERSION = 'v8.5';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -956,7 +956,8 @@
     if (!b.shop || b.shop === b.autoShop) b.shop = b.autoShop = before || named || f.web;
     var ideas = [];
     [before, named, f.web].concat(f.options, names.slice(0, 3)).forEach(function (n) {
-      if (n && !ideas.some(function (x) { return x.toLowerCase() === n.toLowerCase(); })) ideas.push(n.slice(0, 40));
+      // one letter off a name already offered is the same name, misread
+      if (n && !ideas.some(function (x) { return x.toLowerCase() === n.toLowerCase() || n.length > 3 && BILL.near(x, n); })) ideas.push(n.slice(0, 40));
     });
     b.shopIdeas = ideas.slice(0, 4);
   }
@@ -1071,12 +1072,12 @@
       hd += '<button class="primary" data-act="scanbill"' + (SCAN && SCAN.supported() && !b.busy ? '' : ' disabled') + '>Scan bill</button>';
       if (!(SCAN && SCAN.supported())) hd += '<p class="syncp">Scanning is not available here. Choose a PDF or picture, or paste the bill text.</p>';
       hd += '<label class="alt filebtn' + (b.busy ? ' busy' : '') + '">' + (b.busy ? 'Reading the file…' : 'Choose a PDF or picture') + '<input id="billfile" type="file" accept="application/pdf,image/*"' + (b.busy ? ' disabled' : '') + '></label><p class="syncp">A bill PDF from your email works best. The file is read on this phone and is not stored.</p>';
-      hd += '<div class="lbl"><span>Or paste the bill text</span></div><textarea id="billtext" class="unlist" rows="6" placeholder="Paste the bill text here" autocomplete="off" autocapitalize="off" spellcheck="false">' + esc(b.text || '') + '</textarea>';
+      hd += '<div class="lbl"><span>Or paste the bill text</span></div><p class="syncp">Hard to read bill? Take a photo, press and hold its text in Photos, tap Select All and Copy, then paste it here.</p><textarea id="billtext" class="unlist" rows="6" placeholder="Paste the bill text here" autocomplete="off" autocapitalize="off" spellcheck="false">' + esc(b.text || '') + '</textarea>';
       if (b.msg) hd += '<p class="syncmsg" role="alert">' + esc(b.msg) + '</p>';
       return hd + '<button class="alt" data-act="readbill"' + (b.busy ? ' disabled' : '') + ' style="width:100%;display:block">Read pasted text</button><button class="alt" data-act="typebill"' + (b.busy ? ' disabled' : '') + ' style="width:100%;display:block">Type the lines yourself</button></main>';
     }
     var chk = b.lines.filter(lineNeedsCheck), good = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip && !lineNeedsCheck(l); }), oth = b.lines.filter(function (l) { return l.kind !== 'item'; });
-    hd += '<div class="bsum">' + billSum(b) + '</div>';
+    hd += '<div class="bsum">' + billSum(b) + '</div><div id="billgap">' + billGap(b) + '</div>';
     if (b.fresh) hd += '<label class="fld">Date of the trip<input id="billdate" type="date" value="' + esc(b.date) + '"></label>' + (b.dateUnread && !b.typed ? '<p class="syncp datenote" role="status">The date could not be read from the bill, so today is filled in. Please check it.</p>' : '');
     hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Supermarket" autocomplete="off"></label>' + shopChips(b);
     var got = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip; }).length;
@@ -1084,7 +1085,7 @@
     if (!b.ok || b.typed) hd += '<label class="fld">Total on the bill (EUR)<input id="billtotal" inputmode="decimal" value="' + esc(b.total != null ? String(b.total).replace('.', ',') : '') + '"></label>';
     function lrow(l) {
       var k = b.lines.indexOf(l), c = l.id ? itemBy[l.id] : null, to = l.isNew ? 'New item: ' + l.newName : c ? c.name : 'Choose item';
-      return '<button class="brow" data-act="pickline" data-k="' + k + '">' + pic(c ? picOfItem(c) : 'generic-bag') + '<span class="tx"><span class="nm">' + esc(l.till) + '</span><small>→ ' + esc(to) + ' · ' + esc(l.qty != null ? fmtQty(l.qty, l.unit) : '') + (!l.skip && overBill(l) ? ' · <strong>more than the whole bill, check the price</strong>' : !l.skip && !l.checked && l.read != null ? ' · <strong>price read as ' + esc(eur(l.read)) + ', corrected, please check</strong>' : !l.skip && !l.checked && l.flags.indexOf('price') !== -1 ? ' · <strong>price unclear, please check</strong>' : '') + '</small></span><b>' + esc(eur(l.price)) + '</b></button>';
+      return '<button class="brow" data-act="pickline" data-k="' + k + '">' + pic(c ? picOfItem(c) : 'generic-bag') + '<span class="tx"><span class="nm">' + esc(l.till) + '</span><small>→ ' + esc(to) + ' · ' + esc(l.qty != null ? fmtQty(l.qty, l.unit) : '') + (!l.skip && overBill(l) ? ' · <strong>more than the whole bill, check the price</strong>' : !l.skip && !l.checked && l.read != null ? ' · <strong>price read as ' + esc(eur(l.read)) + ', corrected, please check</strong>' : !l.skip && !l.checked && l.flags.indexOf('price') !== -1 ? ' · <strong>price unclear, please check</strong>' : !l.skip && !l.checked && l.flags.indexOf('split') !== -1 ? ' · <strong>name was joined with another, please check</strong>' : '') + '</small></span><b>' + esc(eur(l.price)) + '</b></button>';
     }
     if (chk.length) hd += '<div class="secl">Please check (' + chk.length + ')</div>' + chk.map(lrow).join('');
     var planned = plannedIds(h), on = good.filter(function (l) { return planned.indexOf(l.id) !== -1; }), off = good.filter(function (l) { return planned.indexOf(l.id) === -1; }), miss = missingPlanned();
@@ -1094,6 +1095,14 @@
     if (oth.length) hd += '<div class="secl">Deposit and discounts</div>' + oth.map(function (l) { return '<div class="brow"><span class="tx"><span class="nm">' + esc(l.name || l.till) + '</span></span><b>' + esc(eur(l.price)) + '</b>' + (l.hand ? '<button class="keep" data-act="rmline" data-k="' + b.lines.indexOf(l) + '">Remove</button>' : '') + '</div>'; }).join('');
     return hd + '<button class="alt" data-act="addline" style="width:100%;display:block">Add a missing line</button><button class="alt" data-act="billagain" style="width:100%;display:block">' + (b.leave === 'again' ? 'Not saved yet. Tap again to go back' : 'Back') + '</button>' +
       '<div class="savebar"><button class="primary" data-act="savebill">Save bill' + (chk.length ? ' (' + chk.length + ' to check)' : '') + '</button></div></main>';
+  }
+  // What is missing when the lines do not add up, with the ways to put it right.
+  function billGap(b) {
+    if (b.ok || b.total == null) return '';
+    var d = Math.round((b.total - b.sum) * 100) / 100;
+    return '<div class="gap" role="status"><p>' + (d > 0 ? '<b>' + esc(eur(d)) + ' is missing</b> from the lines.' : 'The lines are <b>' + esc(eur(-d)) + ' more</b> than the total.') + '</p>' +
+      (d > 0 ? '<button class="alt" data-act="addgap" data-p="' + esc(d.toFixed(2).replace('.', ',')) + '">Add a line for ' + esc(eur(d)) + '</button>' : '') +
+      (b.editing ? '' : '<button class="alt" data-act="pasteinstead">' + (b.leave === 'paste' ? 'Lines will be read again. Tap again' : 'Paste copied text instead') + '</button><p class="syncp">In Photos, press and hold the text on the bill, then Select All and Copy.</p>') + '</div>';
   }
   function billSum(b) { return '<b>' + (b.total != null ? esc(eur(b.total)) : 'No total found') + '</b>' + (b.ok ? ' · lines add up' : b.total != null ? ' · lines add up to ' + esc(eur(b.sum)) + ', check them' : ''); }
   function pickRows(list) { return list.map(function (c) { return '<button class="srow" data-act="setline" data-id="' + esc(c.id) + '"><span class="tx"><span class="nm">' + esc(c.name) + '</span>' + (deOf(c) ? '<span class="de" style="display:block">' + esc(deOf(c)) + '</span>' : '') + '</span>' + pic(picOfItem(c)) + '</button>'; }).join(''); }
@@ -1445,7 +1454,16 @@
     newline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.id = null; l.isNew = true; l.skip = false; l.user = true; l.newName = titleCase(BILL.tokensOf(l.till).join(' ')) || l.till; l.flags = []; recheckBill(); U.sheet = null; nextCheck(k, need); },
     skipline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.skip = true; recheckBill(); U.sheet = null; nextCheck(k, need); },
     okline: function () { var k = U.sheet.k, l = U.bill.lines[k], need = lineNeedsCheck(l); U.bill.touched = true; l.checked = true; l.flags = []; U.sheet = null; nextCheck(k, need); },
-    savebill: function () { var n = U.bill.lines.filter(lineNeedsCheck).length; if (n && !U.bill.warned) { U.bill.warned = true; say(n + ' lines still need a check. Tap Save bill again to save anyway.'); return; } saveBill(); },
+    savebill: function () {
+      var b = U.bill, n = b.lines.filter(lineNeedsCheck).length, off = !b.ok && b.total != null, why = [];
+      if (off) why.push('The lines do not add up to the total.');
+      if (n) why.push(n + (n === 1 ? ' line still needs' : ' lines still need') + ' a check.');
+      var mark = n + ' ' + b.sum + ' ' + b.total; // warn again when something changed
+      if (why.length && b.warned !== mark) { b.warned = mark; say(why.join(' ') + ' Tap Save bill again to save anyway.'); return; }
+      saveBill();
+    },
+    addgap: function (t) { U.bill.leave = ''; U.sheet = { kind: 'addline', name: '', q: '1', p: t.dataset.p, back: false, msg: '' }; },
+    pasteinstead: function () { if (!mayLeave('paste')) return; var b = U.bill; b.step = 'input'; b.text = ''; b.msg = ''; b.leave = ''; },
     rmbill: function (t) { var i = +t.dataset.i; if (U.rmBill !== i) { U.rmBill = i; return; } delete S.history[i].bill; delete S.history[i].shop; U.rmBill = null; save(); say('Bill removed'); },
     keepon: function (t) { var c = itemBy[t.dataset.id]; if (!c) { say('This item no longer exists'); return; } var x = S.history[+t.dataset.i], p = null; (x ? x.items : []).forEach(function (r) { if (r[4] === c.id || norm(r[0]) === norm(c.name)) p = r; }); if (S.sel[c.id]) { say(c.name + ' is already on the list'); return; } setSel(c, true); if (p && S.sel[c.id]) S.sel[c.id] = { q: p[1], u: p[3] }; save(); say(c.name + ' is back on the list'); },
     openbackup: function () { U.backup = { step: 'menu', msg: '' }; U.sheet = { kind: 'backup' }; },
@@ -1545,6 +1563,7 @@
       var bt = decimal(t.value); U.bill.total = bt >= 0 ? Math.round(bt * 100) / 100 : null; U.bill.typed = true; U.bill.touched = true; U.bill.leave = ''; recheckBill();
       // a changed total can make a line that was already confirmed impossible again
       U.bill.lines.forEach(function (l) { if (overBill(l)) l.checked = false; });
+      var bg = document.getElementById('billgap'); if (bg) bg.innerHTML = billGap(U.bill);
       var bs = app.querySelector('.bsum'); if (bs) bs.innerHTML = billSum(U.bill);
     }
     else if (t.id === 'sname' && U.sheet) {
