@@ -145,7 +145,7 @@
     cx.putImageData(im, 0, 0);
     return c;
   }
-  var CLEAN = [{ size: 1600, r: 30, soft: 3, off: 12, blur: 1 }, { size: 1800, r: 24, soft: 4, off: 8, blur: 1 }, { size: 1600, r: 20, soft: 4, off: 8, blur: 1 }];
+  var CLEAN = [{ size: 1600, r: 30, soft: 3, off: 12, blur: 1 }, { size: 1800, r: 24, soft: 4, off: 8, blur: 1 }, { size: 1600, r: 20, soft: 4, off: 8, blur: 1 }, { size: 2100, r: 40, soft: 2, off: 6, blur: 0 }];
   // The ways to prepare one picture, in the order they are tried. Each is made only when it is needed.
   function versions(src, w, h) {
     var out = [function () { return prepare(src, w, h); }].concat(CLEAN.map(function (o) { return function () { return clean(src, w, h, o); }; }));
@@ -162,9 +162,13 @@
   // Reads one picture. Background, large print and specks can spoil a reading, so a reading that does not add up
   // is tried again (cleaned, cut to the paper, then smaller) and the best one is kept.
   function readCanvas(worker, makers) {
-    var rest = makers.slice(), sizes = [0.7, 0.55], best = '', top = -1, c = null;
-    function keep(r) { var t = (r && r.data && r.data.text) || '', n = score(t); if (n > top) { top = n; best = t; } }
-    function end() { free(c); c = null; return best; }
+    var rest = makers.slice(), sizes = [0.7, 0.55], best = '', top = -1, c = null, all = [];
+    function keep(r) { var t = (r && r.data && r.data.text) || '', n = score(t); all.push(t); if (n > top) { top = n; best = t; } }
+    // nothing added up on its own: lines missed in one reading may be in another
+    function end() { free(c); c = null; var text = (top < 10000 && window.TITI_BILL.combine(all)) || best;
+      // the web address at the top names the shop: keep it even if another reading than this one caught it
+      if (text && !window.TITI_BILL.shopOf(text).web) all.some(function (t) { var w = window.TITI_BILL.webLine(t); if (w) text = w + '\n' + text; return !!w; });
+      return text; }
     function next() {
       if (top >= 10000) return end();
       if (rest.length) { free(c); c = rest.shift()(); return worker.recognize(c).then(function (r) { keep(r); return next(); }); }
