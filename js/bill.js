@@ -110,8 +110,76 @@
       l.flags = l.flags.filter(function (f) { return f !== 'big'; }); l.flags.push('guess');
     });
   }
-  // Reads the whole text. Returns { lines, total, sum, ok, date }.
+  // ---------- text copied from a photo by the phone: names in one block, prices in another ----------
+  var PRICE_ONLY = /^(-?\d{1,4}[.,]\d{2}-?)(\s*\*?\s*[ABab]\*?)?$/;
+  var HEAD_RE = /www|\btel\b|^\W*(ust|uid|st\.?-?nr|steuernr)|^eur$|^€$/i;
+  // two names copied onto one line: split before a shortened word ("Herz.") that follows a full word
+  function splitName(n) {
+    var w = n.split(' '), i;
+    for (i = 2; i < w.length; i++) if (/^[A-Za-zÄÖÜäöüß]{3,}\./.test(w[i]) && /^[A-Za-zÄÖÜäöüß]{4,}$/.test(w[i - 1])) return [w.slice(0, i).join(' '), w.slice(i).join(' ')];
+    return null;
+  }
+  // Returns { text, split: [names to check] } as an ordinary bill text, or null when this is not such a layout.
+  function columnsOf(text) {
+    var rows = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    var only = [], inline = 0;
+    rows.forEach(function (l, i) {
+      var m = PRICE_ONLY.exec(l);
+      if (m) only.push({ at: i, v: num(m[1].replace(/-$/, '')) * (/-/.test(m[1]) ? -1 : 1), s: m[1], tax: !!m[2] });
+      else if (priceOf(l) && hasLetters(l.slice(0, priceOf(l).at))) inline++;
+    });
+    if (only.length < 3 || inline > 1) return null;
+    var taxed = only.filter(function (p) { return p.tax; }), plain = only.filter(function (p) { return !p.tax; });
+    var items = taxed, total = null;
+    if (taxed.length < 2) { total = only[only.length - 1].v; items = only.filter(function (p) { return Math.abs(p.v - total) > 0.005; }); }
+    else {
+      var sum = r2(taxed.reduce(function (a, p) { return a + p.v; }, 0));
+      if (plain.some(function (p) { return Math.abs(p.v - sum) <= 0.01; })) total = sum;
+      else if (plain.length) total = plain[plain.length - 1].v;
+    }
+    if (!items.length) return null;
+    var end = rows.length, start = 0, i;
+    for (i = 0; i < rows.length; i++) if (PRICE_ONLY.test(rows[i]) || COUNT_RE.test(norm(rows[i])) || TOTAL_RE.test(norm(rows[i]))) { end = i; break; }
+    for (i = 0; i < end; i++) if (HEAD_RE.test(rows[i])) start = i + 1;
+    var names = [], weights = [];
+    rows.slice(start, end).forEach(function (l) {
+      var w = /^(\d+[.,]\d+)\s*kg\b/i.exec(l);
+      if (w) { weights.push(num(w[1])); return; }
+      if (hasLetters(l) && !/^\d{5}\s|€\s*\/|strasse|straße|platz/i.test(l) && !SKIP_RE.test(norm(l))) names.push(l);
+    });
+    if (!start && names.length > items.length) names = names.slice(-items.length);
+    if (names.length < 2 || names.length > items.length) return null;
+    var split = [], k = 0;
+    while (names.length < items.length && k < names.length) {
+      var two = splitName(names[k]);
+      if (two) { names.splice(k, 1, two[0], two[1]); split.push(two[0], two[1]); }
+      k++;
+    }
+    while (names.length < items.length) { names.push('Name not copied ' + (names.length + 1)); split.push(names[names.length - 1]); }
+    var units = [];
+    rows.forEach(function (l) { var u = /(\d{1,4}[.,]\d{2})\s*€?\s*\/\s*kg/i.exec(l); if (u) units.push(num(u[1])); });
+    var out = rows.slice(0, start);
+    items.forEach(function (p, n) {
+      out.push(names[n] + ' ' + p.s + ' A');
+      weights.some(function (q, wi) {
+        return units.some(function (up) { if (Math.abs(r2(q * up) - p.v) > 0.02) return false; out.push(q.toFixed(3).replace('.', ',') + ' kg x ' + up.toFixed(2).replace('.', ',') + ' EUR/kg'); weights.splice(wi, 1); return true; });
+      });
+    });
+    if (total != null) out.push('SUMME ' + total.toFixed(2).replace('.', ','));
+    rows.forEach(function (l) { if (COUNT_RE.test(norm(l))) out.push(l); });
+    var d = dateOf(text);
+    if (d) out.push(d.slice(8) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4));
+    return { text: out.join('\n'), split: split };
+  }
+  // Reads the whole text. Returns { lines, total, sum, ok, date, count }.
   function parseBill(text) {
+    var col = columnsOf(text);
+    if (!col) return parseRows(text);
+    var r = parseRows(col.text);
+    r.lines.forEach(function (l) { if (col.split.indexOf(l.raw.replace(/\s+\d{1,4}[.,]\d{2}.*$/, '')) !== -1 || col.split.indexOf(l.raw) !== -1) l.flags.push('split'); });
+    return r;
+  }
+  function parseRows(text) {
     var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return trimTail(l.trim()).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
     var lines = [], total = null, pending = null, names = [], prices = [], i;
     var paid = null, count = null;
@@ -293,13 +361,17 @@
       if (m) web = titled(m[1].toLowerCase());
       return !!web;
     });
-    head.forEach(function (l) {
+    head.forEach(function (l, at) {
+      // the street line, above the postcode and town
+      if (/^\W*\d{5}\s/.test(l) || /^\W*\d{5}\s/.test(head[at + 1] || '') || /\s\d{1,3}\s?[a-z]?\W*$/i.test(l)) return;
       var t = tidy(l).replace(/[^A-Za-zÄÖÜäöüß0-9&.' -]+/g, ' ').replace(/\s{2,}/g, ' ').trim(), n = norm(t);
       if (options.length >= 4 || t.length < 2 || t.length > 30 || /\d{2}/.test(t) || /(^| )(tel|fax|www|eur|str|ust|uid|bon|kasse|beleg|filiale)\b|strasse|str\.|platz|weg\b/.test(n)) return;
       var words = t.split(' '), short = words.filter(function (w) { return w.length < 3; }).length;
       if ((t.match(/[A-Za-zÄÖÜäöüß]/g) || []).length < t.length * 0.6 || !/[A-Za-zÄÖÜäöüß]{4}/.test(t) || short * 2 > words.length) return;
       options.push(t);
     });
+    // a misread copy of the name in the web address
+    if (web) options = options.filter(function (o) { var n = norm(o); return n === norm(web) || !lev1(n, norm(web)); });
     // a name printed large is usually all capitals: offer it first
     options.sort(function (a, b) { return /^[A-ZÄÖÜ&' -]{4,}$/.test(b) - /^[A-ZÄÖÜ&' -]{4,}$/.test(a); });
     options = options.slice(0, 3);
@@ -381,6 +453,6 @@
     return { id: top.id, how: 'word', cands: ids };
   }
 
-  var api = { parseBill: parseBill, combine: combine, shopOf: shopOf, webLine: webLine, matchName: matchName, keyOf: keyOf, tokensOf: tokensOf, norm: norm };
+  var api = { parseBill: parseBill, combine: combine, shopOf: shopOf, webLine: webLine, near: function (a, b) { return lev1(norm(a), norm(b)); }, matchName: matchName, keyOf: keyOf, tokensOf: tokensOf, norm: norm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TITI_BILL = api;
 })(typeof window !== 'undefined' ? window : globalThis);
