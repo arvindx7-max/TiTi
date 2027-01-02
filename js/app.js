@@ -1,7 +1,7 @@
 /* TiTi – plan, shop, enjoy. Data lives in browser storage on this device; v2 can keep it in step with another phone (see js/sync.js). */
 'use strict';
 (function () {
-  var VERSION = 'v8.3';
+  var VERSION = 'v8.4';
   var KEY = 'titi-v1';
   var app = document.getElementById('app');
   var secBy = {}, itemBy = {};
@@ -900,16 +900,17 @@
     });
     return out;
   }
-  function lastUp(id, bu) { var l = priceList(id); for (var i = 0; i < l.length; i++) if (l[i].u === bu) return l[i]; return null; }
+  // the average price per piece, pack or kilo over all saved bills, each purchase counting once
+  function avgUp(id, bu) { var l = priceList(id).filter(function (x) { return x.u === bu; }); return l.length ? l.reduce(function (a, x) { return a + x.up; }, 0) / l.length : null; }
   function costLine(all) {
     var sum = 0, miss = 0, any = false;
     S.history.forEach(function (h) { if (h.bill) any = true; });
     if (!any) return '';
     all.forEach(function (c) {
-      var s = S.sel[c.id], m = BU[s.u], p = m ? lastUp(c.id, m[0]) : null;
-      if (p) sum += p.up * s.q * m[1]; else miss++;
+      var s = S.sel[c.id], m = BU[s.u], p = m ? avgUp(c.id, m[0]) : null;
+      if (p != null) sum += p * s.q * m[1]; else miss++;
     });
-    return '<div class="cost" role="status"><span>Estimated cost</span><b>' + esc(eur(sum)) + '</b><small>From your last bills' + (miss ? ' · ' + miss + (miss === 1 ? ' item has' : ' items have') + ' no price yet' : '') + '</small></div>';
+    return '<div class="cost" role="status"><span>Estimated cost</span><b>' + esc(eur(sum)) + '</b><small>Average prices from your bills' + (miss ? ' · ' + miss + (miss === 1 ? ' item has' : ' items have') + ' no price yet' : '') + '</small></div>';
   }
   function titleCase(s) { return s.toLowerCase().replace(/(^|\s)([a-zäöü])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
   function tripIdOf(x) { if (x[4]) return x[4]; var k = norm(x[0]); for (var i = 0; i < S.items.length; i++) if (norm(S.items[i].name) === k) return S.items[i].id; return null; }
@@ -937,8 +938,31 @@
     var b = U.bill, r = BILL.parseBill(b.text || ''), cands = candidates(), planned = plannedIds(S.history[b.i]);
     if (!r.lines.length) { b.msg = 'No bill lines found. Try the scan again with more light, or paste the text.'; return; }
     b.lines = r.lines.map(function (l) { return billLine(l, cands, planned); });
-    b.total = r.total; b.sum = r.sum; b.ok = r.ok; b.step = 'check'; b.msg = ''; b.warned = false; b.typed = false; b.leave = ''; b.touched = false;
+    readShop(b);
+    b.count = r.count; b.total = r.total; b.sum = r.sum; b.ok = r.ok; b.step = 'check'; b.msg = ''; b.warned = false; b.typed = false; b.leave = ''; b.touched = false;
     if (b.fresh) { b.dateUnread = !(r.date && r.date <= ymd(new Date())); b.date = b.dateUnread ? ymd(new Date()) : r.date; }
+  }
+  // The shop name: one used before for this bill's header, or an earlier name printed at the top, or the web address.
+  // Anything else found is only offered to tap.
+  function readShop(b) {
+    var f = BILL.shopOf(b.text || ''), top = ' ' + BILL.norm((b.text || '').split('\n').slice(0, 12).join(' ')).replace(/[^a-z0-9]+/g, ' ') + ' ', names = [], before = '', named = '';
+    S.history.forEach(function (h) {
+      if (!h.shop) return;
+      if (names.indexOf(h.shop) === -1) names.push(h.shop);
+      if (!before && f.head && h.bill && h.bill.head === f.head) before = h.shop;
+    });
+    named = names.filter(function (n) { var k = BILL.norm(n).replace(/[^a-z0-9]+/g, ' ').trim(); return k.length > 1 && top.indexOf(' ' + k + ' ') !== -1; })[0] || '';
+    b.head = f.head;
+    if (!b.shop || b.shop === b.autoShop) b.shop = b.autoShop = before || named || f.web;
+    var ideas = [];
+    [before, named, f.web].concat(f.options, names.slice(0, 3)).forEach(function (n) {
+      if (n && !ideas.some(function (x) { return x.toLowerCase() === n.toLowerCase(); })) ideas.push(n.slice(0, 40));
+    });
+    b.shopIdeas = ideas.slice(0, 4);
+  }
+  function shopChips(b) {
+    var l = (b.shopIdeas || []).filter(function (n) { return n !== b.shop; });
+    return l.length ? '<div class="shopideas"><span>' + (b.shop ? 'Not right? Tap another' : 'Tap a name') + '</span><div class="chips">' + l.map(function (n) { return '<button type="button" data-act="shoppick" data-v="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div></div>' : '';
   }
   function recheckBill() { var b = U.bill; b.sum = Math.round(b.lines.reduce(function (a, x) { return a + (x.skip ? 0 : x.price); }, 0) * 100) / 100; b.ok = b.total != null && Math.abs(b.sum - b.total) <= 0.01; }
   // Links a bill line to an item; other lines with the same till name follow unless the user set them.
@@ -990,7 +1014,9 @@
     });
     if (!lines.length) { say('Add at least one line.'); return; }
     var total = b.total != null ? b.total : b.sum;
+    var head = b.head || (h.bill && h.bill.head);
     h.bill = { total: total, lines: lines, at: Date.now() };
+    if (head) h.bill.head = head; // remembers which shop name belongs to this bill header
     if (h.unplanned) {
       var rows = {}; h.items = [];
       lines.forEach(function (l, k) {
@@ -1052,7 +1078,9 @@
     var chk = b.lines.filter(lineNeedsCheck), good = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip && !lineNeedsCheck(l); }), oth = b.lines.filter(function (l) { return l.kind !== 'item'; });
     hd += '<div class="bsum">' + billSum(b) + '</div>';
     if (b.fresh) hd += '<label class="fld">Date of the trip<input id="billdate" type="date" value="' + esc(b.date) + '"></label>' + (b.dateUnread && !b.typed ? '<p class="syncp datenote" role="status">The date could not be read from the bill, so today is filled in. Please check it.</p>' : '');
-    hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Supermarket" autocomplete="off"></label>';
+    hd += '<label class="fld">Shop name (optional)<input id="billshop" value="' + esc(b.shop || '') + '" maxlength="40" placeholder="e.g. Supermarket" autocomplete="off"></label>' + shopChips(b);
+    var got = b.lines.filter(function (l) { return l.kind === 'item' && !l.skip; }).length;
+    if (!b.ok && !b.typed && b.count > got && b.count - got <= 2) hd += '<p class="syncp countnote" role="status">The bill seems to list ' + b.count + ' items, ' + got + (got === 1 ? ' was' : ' were') + ' read. Add the missing line below.</p>';
     if (!b.ok || b.typed) hd += '<label class="fld">Total on the bill (EUR)<input id="billtotal" inputmode="decimal" value="' + esc(b.total != null ? String(b.total).replace('.', ',') : '') + '"></label>';
     function lrow(l) {
       var k = b.lines.indexOf(l), c = l.id ? itemBy[l.id] : null, to = l.isNew ? 'New item: ' + l.newName : c ? c.name : 'Choose item';
@@ -1267,6 +1295,7 @@
     ingdone: function () { var sh = U.sheet; sh.step = 'edit'; sh.pq = ''; sh.sec = ''; },
     linesec: function (t) { U.sheet.sec = t.dataset.id; U.sheet.pq = ''; },
     shopname: function (t) { var h = t.dataset.ts ? S.history.filter(function (x) { return x.ts === +t.dataset.ts; })[0] : S.history[+t.dataset.i]; if (h) U.sheet = { kind: 'shop', ts: h.ts, v: h.shop || '' }; },
+    shoppick: function (t) { if (U.bill) U.bill.shop = t.dataset.v; },
     shopsave: function () {
       var sh = U.sheet; if (!sh || sh.kind !== 'shop') return;
       var h = S.history.filter(function (x) { return x.ts === sh.ts; })[0], v = sh.v.trim().slice(0, 40);

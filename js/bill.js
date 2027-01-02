@@ -9,6 +9,9 @@
   var SKIP_RE = /^(zwischensumme|subtotal|ec|karte|bar|girocard|visa|mastercard|maestro|rueckgeld|zahlung|mwst|ust|steuer|netto|brutto|ihr einkauf|vielen dank|bon|beleg|kasse|datum|uhrzeit|tel|www|steuernr|ust id)\b/;
   var DEPOSIT_RE = /\b(pfand|leergut|leerg|einweg|mehrweg)\b|^\W?fand\b/; // "fand": the P is often lost on faded paper
   var DISCOUNT_RE = /\b(rabatt|coupon\w*|gutschein|preisvorteil|aktion|sparen|nachlass)\b/;
+  // the payment line under the total repeats the amount in small print, which often reads better
+  var CARD_RE = /^\W*(mastercard|visa|girocard|maestro|ec[- ]?karte|ec[- ]?cash|kartenzahlung)\b/;
+  var COUNT_RE = /^\W*(posten|anzahl artikel|artikelanzahl)\W+(\d{1,3})\b/;
   var VOID_RE = /\b(storno|void|korrektur)\b/;
   var NOISE = ['bio', 'frisch', 'frische', 'lose', 'stk', 'stueck', 'st', 'pck', 'pkg', 'pk', 'kg', 'g', 'ml', 'l', 'eur', 'x', 'ca', 'gr', 'kl', 'mini', 'maxi', 'xl'];
   // price at the end of a line, e.g. "1,29 A", "1,29 A *", "1,29 EUR", "0,25-" (a minus behind the number)
@@ -111,11 +114,17 @@
   function parseBill(text) {
     var raw = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return trimTail(l.trim()).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
     var lines = [], total = null, pending = null, names = [], prices = [], i;
+    var paid = null, count = null;
+    raw.forEach(function (l) {
+      var n = norm(l), c = COUNT_RE.exec(n), p = priceOf(closeGap(l));
+      if (c && count == null) count = +c[2];
+      if (p && p.v > 0 && paid == null && CARD_RE.test(n)) paid = p.v;
+    });
     var last = null, dep = null, ahead = null; // the item on the line just above, and an amount line waiting for the item below
     function fits(it, a) { return Math.abs(r2(a.q * a.up) - it.price) <= 0.02; }
     function amount(it, a) { it.qty = a.q; it.unit = a.u; it.unitPrice = a.up; it.flags = it.flags.filter(function (f) { return f !== 'sum'; }); }
     function addItem(name, q, u, up, price, extra) {
-      var l = { raw: name, name: tidy(name), qty: q, unit: u, unitPrice: up, price: r2(price), kind: 'item', flags: [] };
+      var l = { row: i, raw: name, name: tidy(name), qty: q, unit: u, unitPrice: up, price: r2(price), kind: 'item', flags: [] };
       if (q != null && up != null && Math.abs(r2(q * up) - l.price) > 0.02) l.flags.push('sum');
       if (Math.abs(l.price) > 50) l.flags.push('big');
       if (!l.name || !hasLetters(l.name)) l.flags.push('name');
@@ -131,6 +140,7 @@
         var run = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
         if (Math.abs(run - p.v) <= 0.01 || lines.every(function (l) { return p.v > l.price + 0.005; })) { total = Math.abs(p.v); break; }
       }
+      if (p && lines.length && CARD_RE.test(n)) break; // paying comes after the last item
       if (SKIP_RE.test(n)) continue;
       if (p && VOID_RE.test(n)) {
         var amt = Math.abs(p.v), at = -1, k;
@@ -177,11 +187,123 @@
     if (!lines.some(function (l) { return l.kind === 'item'; }) && names.length && names.length === prices.length) {
       names.forEach(function (nm, k) { addItem(nm, 1, 'pc', prices[k], prices[k]); });
     }
+    // no total, or one read with a digit too many or too few: the card payment line shows the amount again
+    if (paid != null && lines.length) {
+      var items = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
+      if (total == null) total = paid;
+      // a total that is smaller than one of the lines cannot be right; one below the lines and the payment lost a digit
+      else if (total !== paid && (Math.abs(paid - items) <= 0.01 && Math.abs(total - items) > 0.01 ||
+        paid < total && paid >= items - 0.01 && total.toFixed(2).slice(-paid.toFixed(2).length) === paid.toFixed(2) ||
+        lines.some(function (l) { return l.price > total + 0.005; }) && paid >= items - 0.01 ||
+        paid > total && paid >= items - 0.01 && Math.abs(total - items) > 0.01 && !/auszahlung|cashback/i.test(text))) total = paid;
+    }
     if (total != null) { repair(lines, total); impossible(lines, total); }
     var sum = r2(lines.reduce(function (a, l) { return a + l.price; }, 0));
     // faded paper: the word before the total is often unreadable. A lone price equal to the sum of the lines is the total.
     if (total == null && lines.length > 1 && prices.some(function (v) { return Math.abs(v - sum) <= 0.01; })) total = sum;
-    return { lines: lines, total: total, sum: sum, ok: total != null && Math.abs(sum - total) <= 0.01, date: dateOf(text) };
+    return { lines: lines, total: total, sum: sum, ok: total != null && Math.abs(sum - total) <= 0.01, date: dateOf(text), count: count };
+  }
+
+  // ---------- putting several readings of one photo together ----------
+  var QTY_LINE = /^\W*\d+(?:[.,]\d+)?\s*(?:kg|g|l|stk|st|stueck|pck)?\s*[x*]/i;
+  function rowsOf(text) { return String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return trimTail(l.trim()).replace(/\s+/g, ' ').trim(); }).filter(Boolean); }
+  // Two readings of the same printed line share most of their letters.
+  function alike(a, b) {
+    var x = norm(a).replace(/[^a-z]/g, ''), y = norm(b).replace(/[^a-z]/g, '');
+    if (x.length < 3 || y.length < 3) return x === y;
+    var pairs = {}, hit = 0, i, k;
+    for (i = 0; i < x.length - 1; i++) { k = x.substr(i, 2); pairs[k] = (pairs[k] || 0) + 1; }
+    for (i = 0; i < y.length - 1; i++) { k = y.substr(i, 2); if (pairs[k]) { pairs[k]--; hit++; } }
+    return 2 * hit / (x.length + y.length - 2) >= 0.5;
+  }
+  // Returns the text of a reading made of the best lines of all readings, but only when those lines add up to the total
+  // in exactly one likely way. Otherwise ''. Nothing is invented: every line and price was read from the photo.
+  function combine(texts) {
+    var reads = texts.map(function (t) { var r = parseBill(t); r.rows = rowsOf(t); return r; }).filter(function (r) { return r.lines.length; });
+    if (reads.length < 2) return '';
+    var votes = {};
+    reads.forEach(function (r) { if (r.total != null) votes[r.total] = (votes[r.total] || 0) + 1; });
+    var totals = Object.keys(votes).sort(function (a, b) { return votes[b] - votes[a]; });
+    if (!totals.length) return '';
+    var total = +totals[0];
+    var order = reads.slice().sort(function (a, b) { return b.lines.length - a.lines.length; }), slots = [];
+    order.forEach(function (r) {
+      var at = 0;
+      r.lines.forEach(function (l) {
+        if (l.row == null && l.kind === 'item') return;
+        var row = l.row != null ? l.row : r.rows.indexOf(l.raw), j, hit = -1;
+        if (row < 0) return;
+        for (j = at; j < slots.length; j++) if (slots[j].kind === l.kind && (l.kind !== 'item' || alike(slots[j].name, l.name))) { hit = j; break; }
+        if (hit < 0) { slots.splice(at, 0, { kind: l.kind, name: l.name, opts: {}, seen: 0 }); hit = at; }
+        var block = [r.rows[row]];
+        if (l.kind === 'item') {
+          if (row > 0 && QTY_LINE.test(r.rows[row - 1]) && l.unit === 'kg') block.unshift(r.rows[row - 1]);
+          if (r.rows[row + 1] && QTY_LINE.test(r.rows[row + 1])) block.push(r.rows[row + 1]);
+        }
+        var s = slots[hit], key = l.price.toFixed(2), o = s.opts[key] || (s.opts[key] = { price: l.price, n: 0, block: block });
+        o.n++; s.seen++; if (block.length > o.block.length) o.block = block;
+        at = hit + 1;
+      });
+    });
+    if (!slots.length || slots.length > 60) return '';
+    // which price for each line: a search over sums, keeping the way most readings agree on
+    var want = Math.round(total * 100), best = { 0: { score: 0, pick: [], ties: 0 } };
+    slots.forEach(function (s) {
+      var next = {}, opts = Object.keys(s.opts).map(function (k) { return s.opts[k]; });
+      if (s.seen < 2) opts = opts.concat([null]); // a line only one reading saw may be a speck
+      Object.keys(best).forEach(function (sum) {
+        opts.forEach(function (o) {
+          var b = best[sum], v = +sum + (o ? Math.round(o.price * 100) : 0), score = b.score + (o ? o.n * 10 : 0);
+          if (!next[v] || score > next[v].score) next[v] = { score: score, pick: b.pick.concat([o]), ties: b.ties };
+          else if (score === next[v].score) next[v].ties = 1;
+        });
+      });
+      if (Object.keys(next).length > 4000) next = {};
+      best = next;
+    });
+    var win = best[want];
+    if (!win || win.ties) return '';
+    var base = order[0], first = base.lines[0].row || 0, out = base.rows.slice(0, first);
+    win.pick.forEach(function (o) { if (o) out = out.concat(o.block); });
+    out.push('SUMME ' + total.toFixed(2).replace('.', ','));
+    reads.some(function (r) { return r.date && out.push(r.date.slice(8) + '.' + r.date.slice(5, 7) + '.' + r.date.slice(0, 4)); });
+    var counts = {};
+    reads.forEach(function (r) { if (r.count != null) counts[r.count] = (counts[r.count] || 0) + 1; });
+    var often = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0];
+    if (often) out.push('Posten: ' + often);
+    var text = out.join('\n'), check = parseBill(text);
+    return check.ok ? text : '';
+  }
+
+  // ---------- the shop's name ----------
+  function titled(s) { s = s.replace(/-+/g, ' ').trim(); return s.length <= 3 ? s.toUpperCase() : s.replace(/(^| )([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
+  // From the top of the bill: the name in the web address, and the text lines that could be the name.
+  // No list of shops is built in. Returns { web, head, options }.
+  var WEB_RE = /(?:[wv]{2,3}|wu)\W{0,3}([a-z0-9][a-z0-9-]{1,30})\s?\.\s?(?:de|com|at|ch|net|eu)\b/i;
+  function webLine(text) {
+    var l = rowsOf(text).slice(0, 12).filter(function (x) { return x.indexOf('@') === -1 && WEB_RE.test(x); })[0];
+    return l ? 'www.' + WEB_RE.exec(l)[1].toLowerCase() + '.de' : '';
+  }
+  function shopOf(text) {
+    var rows = rowsOf(text), r = parseBill(text), end = r.lines.length && r.lines[0].row != null ? r.lines[0].row : 8, head = rows.slice(0, Math.min(end, 12));
+    var web = '', options = [];
+    head.some(function (l) {
+      if (l.indexOf('@') !== -1) return false;
+      var m = WEB_RE.exec(l) || /^([a-z][a-z0-9-]{1,30})\.(?:de|at|ch)$/i.exec(l);
+      if (m) web = titled(m[1].toLowerCase());
+      return !!web;
+    });
+    head.forEach(function (l) {
+      var t = tidy(l).replace(/[^A-Za-zÄÖÜäöüß0-9&.' -]+/g, ' ').replace(/\s{2,}/g, ' ').trim(), n = norm(t);
+      if (options.length >= 4 || t.length < 2 || t.length > 30 || /\d{2}/.test(t) || /(^| )(tel|fax|www|eur|str|ust|uid|bon|kasse|beleg|filiale)\b|strasse|str\.|platz|weg\b/.test(n)) return;
+      var words = t.split(' '), short = words.filter(function (w) { return w.length < 3; }).length;
+      if ((t.match(/[A-Za-zÄÖÜäöüß]/g) || []).length < t.length * 0.6 || !/[A-Za-zÄÖÜäöüß]{4}/.test(t) || short * 2 > words.length) return;
+      options.push(t);
+    });
+    // a name printed large is usually all capitals: offer it first
+    options.sort(function (a, b) { return /^[A-ZÄÖÜ&' -]{4,}$/.test(b) - /^[A-ZÄÖÜ&' -]{4,}$/.test(a); });
+    options = options.slice(0, 3);
+    return { web: web, head: norm(web || options[0] || ''), options: options };
   }
 
   // ---------- linking a till name to an item ----------
@@ -259,6 +381,6 @@
     return { id: top.id, how: 'word', cands: ids };
   }
 
-  var api = { parseBill: parseBill, matchName: matchName, keyOf: keyOf, tokensOf: tokensOf, norm: norm };
+  var api = { parseBill: parseBill, combine: combine, shopOf: shopOf, webLine: webLine, matchName: matchName, keyOf: keyOf, tokensOf: tokensOf, norm: norm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TITI_BILL = api;
 })(typeof window !== 'undefined' ? window : globalThis);

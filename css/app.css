@@ -320,3 +320,4 @@ main>.hero{display:flex;justify-content:center;align-items:center;height:172px;b
 .pairb{display:flex;gap:8px}.hday .body .pairb .alt{flex:1;min-width:0;border-color:transparent}
 .hday .body .del{border-color:transparent}.hday .body .del.arm{border-color:var(--danger)}
 .hday .body .pairb .alt{font-size:14px;padding:6px 6px;line-height:1.2}
+.shopideas{margin-top:6px}.shopideas>span{font-size:13px}.shopideas .chips{margin-top:4px}
